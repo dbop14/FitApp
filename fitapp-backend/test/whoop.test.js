@@ -14,7 +14,7 @@ const realFetch = global.fetch;
 const calls = [];
 
 // Route WHOOP calls to fixtures; everything else (our own test server) is real.
-function mockWhoop({ tokenScope, failProfile, refreshDelayMs = 0 } = {}) {
+function mockWhoop({ tokenScope, failProfile, refreshDelayMs = 0, bodyWeightKg = 89.53913, failBody = false } = {}) {
   calls.length = 0;
   let refreshCount = 0;
   global.fetch = async (url, opts = {}) => {
@@ -39,6 +39,9 @@ function mockWhoop({ tokenScope, failProfile, refreshDelayMs = 0 } = {}) {
       return json(200, u.searchParams.get('nextToken') === 'page2' ? fixtures.cyclesPage2 : fixtures.cyclesPage1);
     }
     if (u.pathname === '/developer/v2/activity/workout') return json(200, fixtures.workouts);
+    if (u.pathname === '/developer/v2/user/measurement/body') {
+      return failBody ? json(500, { error: 'boom' }) : json(200, { height_meter: 1.8, weight_kilogram: bodyWeightKg, max_heart_rate: 190 });
+    }
     if (u.pathname === '/developer/v2/user/profile/basic') return failProfile ? json(401, { error: 'unauthorized' }) : json(200, fixtures.profile);
     if (u.pathname === '/developer/v2/user/access' && opts.method === 'DELETE') return json(204);
     return json(404, {});
@@ -117,8 +120,12 @@ test('UTC offsets parse in every WHOOP form', () => {
   assert.equal(whoop.localDate('2026-11-09T01:30:00.000Z', '-05:00'), '2026-11-08');
 });
 
-test('WHOOP weight is ignored', async () => {
-  assert.deepEqual(await whoop.getWeights(), []);
+test('WHOOP profile weight parses to lbs on the given day, marked undated', () => {
+  const now = new Date('2026-12-03T15:00:00Z');
+  assert.deepEqual(whoop.parseBodyWeight({ weight_kilogram: 89.53913 }, '2026-12-03', now),
+    [{ date: '2026-12-03', time: now.toISOString(), weightLbs: 197.4, undated: true }]);
+  assert.deepEqual(whoop.parseBodyWeight({ weight_kilogram: 0 }, '2026-12-03'), []);
+  assert.deepEqual(whoop.parseBodyWeight({}, '2026-12-03'), []);
 });
 
 // --- routing and sync ------------------------------------------------------------
@@ -134,8 +141,8 @@ test('HealthSource routing: WHOOP adapter only when enabled and connected', asyn
   assert.equal(health.needsReconnect({ dataSource: 'whoop' }), true, 'disconnected');
 });
 
-test('sync pages through cycles and writes steps, effort and strength per day; weight untouched', async () => {
-  mockWhoop();
+test('sync pages through cycles and writes steps, effort and strength per day; manual weigh-in kept', async () => {
+  mockWhoop({ bodyWeightKg: 194 / 2.20462262 });
   const user = await connectedUser();
   await FitnessHistory.create({ userId: 'wh-user', date: ymd('2026-11-08'), steps: 0, weight: 194, source: 'manual' });
 
@@ -155,8 +162,81 @@ test('sync pages through cycles and writes steps, effort and strength per day; w
   assert.equal(cycleCalls.length, 2, 'followed next_token');
   assert.ok(cycleCalls.every((c) => new URL(c.url).searchParams.get('limit') === '25'));
   assert.ok(calls.filter((c) => c.url.includes('/developer/')).every((c) => c.auth === 'Bearer wh-access'));
-  assert.ok(!calls.some((c) => /sleep|recovery|measurement/.test(c.url)), 'no sleep, recovery or body reads');
-  assert.equal((await User.findOne({ googleId: 'wh-user' })).weight, undefined, 'WHOOP weight not used');
+  assert.ok(!calls.some((c) => /sleep|recovery/.test(c.url)), 'no sleep or recovery reads');
+  assert.equal(rows['2026-11-09'].weight, undefined, 'WHOOP weight equals the last weigh-in: nothing new logged');
+  assert.equal((await User.findOne({ googleId: 'wh-user' })).weight, 194, 'current weight is the latest weigh-in');
+});
+
+test('a changed WHOOP profile weight is logged on the synced day and becomes the current weight', async () => {
+  mockWhoop(); // 89.53913 kg = 197.4 lbs
+  const user = await connectedUser();
+  await FitnessHistory.create({ userId: 'wh-user', date: ymd('2026-11-06'), steps: 5000, weight: 194, source: 'google-health' });
+
+  await health.syncHealthHistory(user, { days: 3, now: new Date('2026-11-09T20:00:00Z') });
+
+  const rows = Object.fromEntries((await FitnessHistory.find({ userId: 'wh-user' }).lean()).map((r) => [health.todayYmd(r.date), r]));
+  assert.equal(rows['2026-11-09'].weight, 197.4);
+  assert.equal(rows['2026-11-07'].weight, undefined, 'only the synced day gets the reading');
+  assert.equal((await User.findOne({ googleId: 'wh-user' })).weight, 197.4);
+
+  // Next sync with the same profile weight adds no new weigh-in
+  await health.syncHealthHistory(await User.findOne({ googleId: 'wh-user' }), { days: 3, now: new Date('2026-11-11T20:00:00Z') });
+  const later = Object.fromEntries((await FitnessHistory.find({ userId: 'wh-user' }).lean()).map((r) => [health.todayYmd(r.date), r]));
+  assert.equal(later['2026-11-11']?.weight, undefined);
+});
+
+test('a manual weigh-in on the synced day beats the WHOOP profile weight', async () => {
+  mockWhoop();
+  const user = await connectedUser();
+  await FitnessHistory.create({ userId: 'wh-user', date: ymd('2026-11-09'), steps: 0, weight: 195, source: 'manual' });
+  await health.syncHealthHistory(user, { days: 3, now: new Date('2026-11-09T20:00:00Z') });
+  const row = await FitnessHistory.findOne({ userId: 'wh-user', date: ymd('2026-11-09') }).lean();
+  assert.equal(row.weight, 195);
+  assert.equal((await User.findOne({ googleId: 'wh-user' })).weight, 195);
+});
+
+test('a manual correction is not undone by the next sync while WHOOP still reports the old weight', async () => {
+  const rowsByDay = async () => Object.fromEntries((await FitnessHistory.find({ userId: 'wh-user' }).lean()).map((r) => [health.todayYmd(r.date), r]));
+  mockWhoop(); // WHOOP says 197.4
+  await health.syncHealthHistory(await connectedUser(), { days: 3, now: new Date('2026-11-09T20:00:00Z') });
+  assert.equal((await rowsByDay())['2026-11-09'].weight, 197.4);
+
+  // The user corrects the weigh-in day by hand (what PUT .../participant/:userId/weight stores)
+  await FitnessHistory.updateOne({ userId: 'wh-user', date: ymd('2026-11-09') }, { $set: { weight: 193.2, source: 'manual' } });
+
+  // Next day: WHOOP still reports 197.4 -> nothing new, correction stands
+  await health.syncHealthHistory(await User.findOne({ googleId: 'wh-user' }), { days: 3, now: new Date('2026-11-10T20:00:00Z') });
+  let rows = await rowsByDay();
+  assert.equal(rows['2026-11-09'].weight, 193.2, 'manual correction kept');
+  assert.equal(rows['2026-11-10']?.weight, undefined, 'old WHOOP weight not logged again');
+  assert.equal((await User.findOne({ googleId: 'wh-user' })).weight, 193.2);
+
+  // The user updates WHOOP -> the new value is logged
+  mockWhoop({ bodyWeightKg: 192 / 2.20462262 });
+  await health.syncHealthHistory(await User.findOne({ googleId: 'wh-user' }), { days: 3, now: new Date('2026-11-11T20:00:00Z') });
+  rows = await rowsByDay();
+  assert.equal(rows['2026-11-11'].weight, 192);
+});
+
+test('a failed WHOOP weight read does not break the sync', async () => {
+  mockWhoop({ failBody: true });
+  const user = await connectedUser();
+  const result = await health.syncHealthHistory(user, { days: 3, now: new Date('2026-11-09T20:00:00Z') });
+  assert.equal(result.today.steps, 4100);
+});
+
+test('latest-weight returns the newest weigh-in however old, only for the signed-in user', async () => {
+  await connectedUser();
+  await FitnessHistory.create({ userId: 'wh-user', date: ymd('2026-01-05'), steps: 0, weight: 201, source: 'manual' });
+  await FitnessHistory.create({ userId: 'wh-user', date: ymd('2026-03-02'), steps: 0, weight: 199.2, source: 'google-health' });
+  await FitnessHistory.create({ userId: 'wh-user', date: ymd('2026-06-01'), steps: 9000, source: 'whoop' });
+  const res = await fetch(`${app.base}/api/user/latest-weight/wh-user`, { headers: { Authorization: `Bearer ${sign('wh-user')}` } });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.weight, 199.2);
+  assert.equal(body.source, 'google-health');
+  const other = await fetch(`${app.base}/api/user/latest-weight/wh-user`, { headers: { Authorization: `Bearer ${sign('someone-else')}` } });
+  assert.equal(other.status, 403);
 });
 
 // --- tokens ----------------------------------------------------------------------

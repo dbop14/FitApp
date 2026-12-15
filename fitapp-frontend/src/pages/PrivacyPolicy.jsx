@@ -39,7 +39,7 @@ const PrivacyPolicy = () => {
           <ul className="list-disc pl-6 space-y-2">
             <li><strong>Step Count:</strong> Daily step counts</li>
             <li><strong>Workouts:</strong> Workout type, start and end time, and time spent in heart-rate zones (or heart-rate readings during the workout), used to work out Effort Points</li>
-            <li><strong>Weight:</strong> Body weight measurements from Google Health (WHOOP weight is not used)</li>
+            <li><strong>Weight:</strong> Body weight measurements from Google Health, or the body weight in your WHOOP profile</li>
             <li><strong>Fitness History:</strong> Daily records of the above</li>
           </ul>
           <p className="mt-4">We never request or store sleep or recovery data.</p>
@@ -52,7 +52,8 @@ const PrivacyPolicy = () => {
           <ul className="list-disc pl-6 space-y-2 bg-surface-2 p-4 rounded-xl">
             <li><code className="rounded bg-surface-3 px-1.5 py-0.5">read:cycles</code> - Daily step counts</li>
             <li><code className="rounded bg-surface-3 px-1.5 py-0.5">read:workout</code> - Workouts and heart-rate zones</li>
-            <li><code className="rounded bg-surface-3 px-1.5 py-0.5">read:body_measurement</code>, <code className="rounded bg-surface-3 px-1.5 py-0.5">read:profile</code> - Account details</li>
+            <li><code className="rounded bg-surface-3 px-1.5 py-0.5">read:body_measurement</code> - Body weight</li>
+            <li><code className="rounded bg-surface-3 px-1.5 py-0.5">read:profile</code> - Account details</li>
             <li><code className="rounded bg-surface-3 px-1.5 py-0.5">offline</code> - Keeps the connection working without signing in again</li>
           </ul>
           <p className="mt-4">

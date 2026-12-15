@@ -38,6 +38,17 @@ let matrixClient = null;
 let matrixConnected = false;
 const MAX_RETRIES = 10;
 const INITIAL_RETRY_DELAY = 1000; // 1 second
+// A Matrix request that gets no answer (e.g. Synapse still starting) must fail so
+// the retry logic runs. Without this the bot once waited on its first login for
+// days and never started its scheduled checks or cards.
+const MATRIX_REQUEST_TIMEOUT_MS = 30000;
+const withTimeout = (promise, ms, label) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
+  promise.then(
+    (value) => { clearTimeout(timer); resolve(value); },
+    (err) => { clearTimeout(timer); reject(err); }
+  );
+});
 const MAX_WAIT_TIME = 120000; // 2 minutes max wait (prevents Docker timeouts)
 const MAX_RATE_LIMIT_RETRIES = 3; // Give up after 3 rate limit errors
 const DEBUG_LOG_ENDPOINT = 'http://127.0.0.1:7242/ingest/2a0a55f1-b268-467d-aef8-a0a0284ba327';
@@ -150,7 +161,7 @@ const registerMatrixUserIfNeeded = async () => {
   }
 
   try {
-    const nonceResponse = await fetch(`${matrixUrl}/_synapse/admin/v1/register`, { method: 'GET' });
+    const nonceResponse = await fetch(`${matrixUrl}/_synapse/admin/v1/register`, { method: 'GET', signal: AbortSignal.timeout(MATRIX_REQUEST_TIMEOUT_MS) });
     if (!nonceResponse.ok) {
       return { skipped: false, status: nonceResponse.status };
     }
@@ -162,6 +173,7 @@ const registerMatrixUserIfNeeded = async () => {
       .digest('hex');
 
     const registerResponse = await fetch(`${matrixUrl}/_synapse/admin/v1/register`, {
+      signal: AbortSignal.timeout(MATRIX_REQUEST_TIMEOUT_MS),
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -205,10 +217,10 @@ const connectMatrix = async (retryCount = 0, rateLimitCount = 0) => {
       accessToken: null, // Will be set after login
     });
 
-    const response = await client.login('m.login.password', {
+    const response = await withTimeout(client.login('m.login.password', {
       user: botUsername,
       password: botPassword,
-    });
+    }), MATRIX_REQUEST_TIMEOUT_MS, 'Matrix login');
 
     client.setAccessToken(response.access_token);
     matrixClient = client;

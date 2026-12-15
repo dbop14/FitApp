@@ -12,6 +12,7 @@ import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Avatar from '../components/ui/Avatar'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import { localYmd } from '../utils/weighIn'
 import { useUserData } from '../hooks/useUserData'
 import { useChallenges } from '../hooks/useChallenges'
 import { useQueryClient } from '@tanstack/react-query'
@@ -78,6 +79,8 @@ const Dashboard = () => {
     }
   })
   const [isLoadingWeight, setIsLoadingWeight] = useState(false) // Track weight fetch separately
+  const [mostRecentWeightDate, setMostRecentWeightDate] = useState(null)
+  const [mostRecentWeightSource, setMostRecentWeightSource] = useState(null)
   const hasEverBeenReadyRef = useRef(false) // Track if we've ever been ready (one-way gate)
   const [hasInitialDataLoaded, setHasInitialDataLoaded] = useState(() => {
     // If we have cached data, consider initial load complete
@@ -411,57 +414,34 @@ const Dashboard = () => {
     fetchUserRank()
   }, [userChallenges.length, user?.sub])
 
-  // Fetch most recent weight from history when current weight is null so the Weight card
-  // can show the most recent value from Google Fit/Fitbit (including when in a challenge).
+  // Newest weigh-in of any source and age (manual, Google Health or WHOOP),
+  // from the backend. This is the Weight card's value; the saved user weight is
+  // only a fallback, because it can be blank or older than the latest weigh-in.
   useEffect(() => {
     const fetchMostRecentWeight = async () => {
-      // Only fetch if not in a challenge and current weight is null/undefined
-      if (activeChallenge || !user?.sub) {
-        setMostRecentWeight(null)
-        setIsLoadingWeight(false)
-        // If in a challenge, weight comes from participantData (handled by participant fetch)
-        return
-      }
-      
-      // Use userData if available, otherwise fallback to user from context
-      const currentWeight = (userData || user)?.weight
-      if (currentWeight !== null && currentWeight !== undefined) {
-        // Already have current weight, no need to fetch from history
-        setMostRecentWeight(null)
+      if (!user?.sub || !localStorage.getItem('fitapp_jwt_token')) {
         setIsLoadingWeight(false)
         return
       }
-      
-      const jwtToken = localStorage.getItem('fitapp_jwt_token');
-      if (!jwtToken) {
-        setIsLoadingWeight(false)
-        return
-      }
-      
       setIsLoadingWeight(true)
       try {
         const apiUrl = getApiUrl()
-        const historyResponse = await fetchWithAuth(`${apiUrl}/api/user/fitness-history/${user.sub}?limit=30`)
-        
-        if (historyResponse.ok) {
-          const history = await historyResponse.json()
-          const mostRecentWeightEntry = history.find(entry => entry.weight !== null && entry.weight !== undefined)
-          if (mostRecentWeightEntry && mostRecentWeightEntry.weight) {
-            setMostRecentWeight(mostRecentWeightEntry.weight)
-          } else {
-            setMostRecentWeight(null)
-          }
+        const response = await fetchWithAuth(`${apiUrl}/api/user/latest-weight/${user.sub}`)
+        if (response.ok) {
+          const latest = await response.json()
+          setMostRecentWeight(latest?.weight > 0 ? latest.weight : null)
+          setMostRecentWeightDate(latest?.date || null)
+          setMostRecentWeightSource(latest?.source || null)
         }
       } catch (err) {
         console.error('Failed to fetch most recent weight:', err)
-        setMostRecentWeight(null)
       } finally {
         setIsLoadingWeight(false)
       }
     }
-    
+
     fetchMostRecentWeight()
-  }, [user?.sub, user?.weight, userData?.weight])
+  }, [user?.sub, user?.weight, userData?.weight, user?.lastSync])
 
   // Auto-refresh user data when Dashboard page loads
   useEffect(() => {
@@ -584,6 +564,12 @@ const Dashboard = () => {
 
   // Handle weight submission
   const handleWeightSubmitted = async (newWeight) => {
+    // Show the new weigh-in right away; it is now the newest stored weight
+    if (newWeight > 0) {
+      setMostRecentWeight(newWeight)
+      setMostRecentWeightDate(new Date().toISOString())
+      setMostRecentWeightSource('manual')
+    }
     // Refresh participant data immediately
     if (activeChallenge?._id && user?.sub) {
       try {
@@ -728,13 +714,15 @@ const Dashboard = () => {
         
         try {
           const apiUrl = getApiUrl()
-          const historyResponse = await fetchWithAuth(`${apiUrl}/api/user/fitness-history/${user.sub}?limit=30`)
+          const historyResponse = await fetchWithAuth(`${apiUrl}/api/user/latest-weight/${user.sub}`)
           
           if (historyResponse.ok) {
-            const history = await historyResponse.json()
-            const mostRecentWeightEntry = history.find(entry => entry.weight !== null && entry.weight !== undefined)
+            const latest = await historyResponse.json()
+            const mostRecentWeightEntry = latest?.weight > 0 ? latest : null
             
             if (mostRecentWeightEntry && mostRecentWeightEntry.weight) {
+              setMostRecentWeight(mostRecentWeightEntry.weight)
+              setMostRecentWeightDate(mostRecentWeightEntry.date || null)
               console.log(`📊 Using most recent weight from history: ${mostRecentWeightEntry.weight} lbs`)
               
               // Save to backend and update user state
@@ -846,21 +834,21 @@ const Dashboard = () => {
   // (participantData.lastWeight); otherwise the most recent synced weight.
   const weightValue = (() => {
     const isWeighInDay = !!(shouldPromptForWeight && activeChallenge)
+    // Every weigh-in (synced or entered here) is stored as the newest weight, so
+    // that is the current weight on any day; older summaries are only fallbacks.
     const weightToShow = isWeighInDay
-      ? (participantData?.lastWeight ?? currentUserData?.weight ?? mostRecentWeight)
-      : (currentUserData?.weight ?? mostRecentWeight)
+      ? (mostRecentWeight ?? participantData?.lastWeight ?? currentUserData?.weight)
+      : (mostRecentWeight ?? currentUserData?.weight)
     return weightToShow !== null && weightToShow !== undefined
       ? `${weightToShow.toFixed(1)} lbs`
       : 'N/A'
   })()
 
   const weightSubtitle = (() => {
-    if (!activeChallenge) {
-      // Not in a challenge - show most recent weight source
-      return mostRecentWeight && !currentUserData?.weight
-        ? 'Most recent weight'
-        : ''
-    }
+    const loggedOn = mostRecentWeight && mostRecentWeightDate
+      ? `Logged ${new Date(mostRecentWeightDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`
+      : ''
+    if (!activeChallenge) return loggedOn
 
     // In a challenge - check if challenge has started
     const today = new Date()
@@ -905,9 +893,9 @@ const Dashboard = () => {
     // Only show starting weight once the challenge has started, the first
     // weigh-in day has passed (or is today) and a starting weight is confirmed
     if (challengeHasStarted && firstWeighInDayHasPassed && participantData?.startingWeight) {
-      return `Started: ${participantData.startingWeight} lbs`
+      return `Started: ${participantData.startingWeight} lbs${loggedOn ? ` · ${loggedOn}` : ''}`
     }
-    return ''
+    return loggedOn
   })()
 
   const hour = new Date().getHours()
@@ -1041,7 +1029,9 @@ const Dashboard = () => {
                     className="btn btn-primary mt-4 w-full"
                   >
                     <Icon name="check-circle" className="h-5 w-5" />
-                    Confirm weight
+                    {mostRecentWeightSource === 'manual' && mostRecentWeightDate && localYmd(new Date(mostRecentWeightDate)) === localYmd()
+                      ? "Change today's weight"
+                      : 'Confirm or correct weight'}
                   </button>
                 )}
               </StatCard>

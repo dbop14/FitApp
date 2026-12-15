@@ -6,6 +6,9 @@ import { fetchWithAuth, getApiUrl } from '../utils/apiService'
 import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import LineChart from '../components/ui/LineChart'
+import WeightInputModal from '../components/WeightInputModal'
+import { isWeighInDayToday } from '../utils/weighIn'
+import { useChallenges } from '../hooks/useChallenges'
 
 /**
  * WeightHistory Page Component
@@ -35,6 +38,28 @@ const WeightHistory = () => {
   const chartContainerRef = useRef(null)
   const svgRef = useRef(null)
   const fetchIdRef = useRef(0) // Track fetch requests to ignore stale responses
+  const [latestWeighIn, setLatestWeighIn] = useState(null) // newest weigh-in of any age, for the summary card
+  const [showWeightModal, setShowWeightModal] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0) // bumped after a weigh-in is saved to refetch
+  // The weigh-in form needs a challenge whose weigh-in day is today: the selected
+  // one, else any of the user's challenges (the selection can be empty here).
+  const { data: myChallenges } = useChallenges()
+  const weighInChallenge = isWeighInDayToday(activeChallenge)
+    ? activeChallenge
+    : (myChallenges || []).find((c) => isWeighInDayToday(c)) || null
+  const weighInToday = !!weighInChallenge
+
+  useEffect(() => {
+    if (!user?.sub) return
+    let cancelled = false
+    fetchWithAuth(`${getApiUrl()}/api/user/latest-weight/${user.sub}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((latest) => {
+        if (!cancelled && latest?.weight > 0) setLatestWeighIn(latest)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [user?.sub, refreshKey])
   
   // Helper to generate cache key for date range
   const getCacheKey = (start, end, mode, offset) => {
@@ -448,7 +473,7 @@ const WeightHistory = () => {
     }
     
     fetchWeightHistory()
-  }, [user?.sub, user?.lastSync, currentDateRange, viewMode, dateRangeOffset])
+  }, [user?.sub, user?.lastSync, currentDateRange, viewMode, dateRangeOffset, refreshKey])
 
   // Check if previous period has weight data
   useEffect(() => {
@@ -539,7 +564,7 @@ const WeightHistory = () => {
     }
     
     checkPreviousPeriodData()
-  }, [user?.sub, user?.lastSync, viewMode, dateRangeOffset])
+  }, [user?.sub, user?.lastSync, viewMode, dateRangeOffset, refreshKey])
 
   // Navigate date range
   const navigateDateRange = (direction) => {
@@ -650,13 +675,18 @@ const WeightHistory = () => {
   const todayWeight = historyData.find(d => d.isToday)?.weight || null
   
   // Use selected day or default to most recent, or today if no data
-  const rawDisplayDay = selectedDay || (historyData.length > 0 ? historyData[historyData.length - 1] : { 
-    date: currentDateRange.end || new Date(), 
-    weight: null, 
-    isToday: currentDateRange.end ? new Date(currentDateRange.end).toDateString() === new Date().toDateString() : false 
-  })
-  
-  // Ensure date is always a Date object (it might be a string from cache/API)
+  // Summary card: the selected day, else the newest weigh-in in this range,
+  // else the newest weigh-in of any age (so it is never blank), else today.
+  const latestInRange = [...historyData].reverse().find((d) => d.weight !== null && d.weight !== undefined)
+  const rawDisplayDay = selectedDay
+    || latestInRange
+    || (latestWeighIn && latestWeighIn.date ? { date: latestWeighIn.date, weight: latestWeighIn.weight, isToday: false, outsideRange: true } : null)
+    || {
+      date: currentDateRange.end || new Date(),
+      weight: null,
+      isToday: currentDateRange.end ? new Date(currentDateRange.end).toDateString() === new Date().toDateString() : false,
+    }
+
   const displayDay = {
     ...rawDisplayDay,
     date: rawDisplayDay.date instanceof Date ? rawDisplayDay.date : new Date(rawDisplayDay.date)
@@ -664,7 +694,7 @@ const WeightHistory = () => {
   
   // Calculate weight loss percentage (compared to first weight in current period)
   const calculateWeightLossPercentage = () => {
-    if (!displayDay.weight || historyData.length === 0) return null
+    if (!displayDay.weight || displayDay.outsideRange || historyData.length === 0) return null
     
     // Find the earliest weight in the current period (first entry in sorted historyData)
     const firstWeight = historyData[0]?.weight
@@ -742,7 +772,7 @@ const WeightHistory = () => {
             {/* Selected day */}
             <section className="card-brand self-start p-5" aria-live="polite">
               <p className="text-xs font-semibold uppercase tracking-wider text-blue-100">
-                {displayDay.isToday ? 'Today' : displayDay.date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
+                {displayDay.outsideRange ? 'Last weigh-in · ' : ''}{displayDay.isToday ? 'Today' : displayDay.date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
               </p>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="text-4xl font-bold tracking-tight text-white">
@@ -761,6 +791,12 @@ const WeightHistory = () => {
                     <span className="text-blue-100"> ({weightLossData.change.toFixed(1)} lbs) this period</span>
                   </div>
                 </div>
+              )}
+              {weighInToday && (
+                <button type="button" onClick={() => setShowWeightModal(true)} className="btn btn-on-brand mt-4 w-full">
+                  <Icon name="edit" className="h-4 w-4" />
+                  Log or correct today's weight
+                </button>
               )}
             </section>
 
@@ -841,6 +877,19 @@ const WeightHistory = () => {
           </div>
         )}
       </div>
+
+      {weighInChallenge && (
+        <WeightInputModal
+          isOpen={showWeightModal}
+          onClose={() => setShowWeightModal(false)}
+          challenge={weighInChallenge}
+          user={user}
+          onWeightSubmitted={() => {
+            setSelectedDay(null)
+            setRefreshKey((k) => k + 1)
+          }}
+        />
+      )}
     </>
   )
 }

@@ -1102,6 +1102,24 @@ router.get('/datasource', async (req, res) => {
   }
 });
 
+// GET /api/user/latest-weight/:googleId - the user's most recent weigh-in, however old
+router.get('/latest-weight/:googleId', async (req, res) => {
+  const { googleId } = req.params;
+  if (!req.user.isBot && googleId !== req.user.googleId) {
+    return res.status(403).json({ error: 'Not allowed for this user' });
+  }
+  try {
+    const { latestStoredWeight } = require('../services/health');
+    const latest = await latestStoredWeight(googleId);
+    if (latest) return res.json(latest);
+    const user = await User.findOne({ googleId }).select('weight').lean();
+    return res.json({ weight: user?.weight ?? null, date: null, source: null });
+  } catch (err) {
+    console.error('Failed to get latest weight:', err.message);
+    return res.status(500).json({ error: 'Failed to get latest weight' });
+  }
+});
+
 // GET /api/user/fitness-history/:googleId - get fitness history for a user
 router.get('/fitness-history/:googleId', async (req, res) => {
   const { googleId } = req.params;

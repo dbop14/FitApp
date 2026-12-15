@@ -115,12 +115,23 @@ if ('serviceWorker' in navigator) {
         registration = reg;
         console.log('✅ Service Worker registered successfully:', reg.scope);
 
-        // Guard to avoid multiple reloads
+        // Guard to avoid multiple reloads, and never reload more than once per
+        // 30 seconds (prevents a reload loop if the browser keeps swapping workers)
         let refreshing = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
           if (refreshing) return;
+          try {
+            const last = Number(sessionStorage.getItem('fitapp_sw_reload_at') || 0);
+            if (Date.now() - last < 30000) {
+              console.log('Controller changed again within 30s, not reloading');
+              return;
+            }
+            sessionStorage.setItem('fitapp_sw_reload_at', String(Date.now()));
+          } catch {
+            // storage unavailable: fall through to a single reload
+          }
           refreshing = true;
-          console.log('🔄 Controller changed, reloading to latest version...');
+          console.log('Controller changed, reloading to latest version...');
           window.location.reload();
         });
 

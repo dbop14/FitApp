@@ -3,7 +3,7 @@
 // Google Health adapter:
 //
 //   getDailySteps(user, startYmd, endYmd)  -> [{ date, steps|null }]  (end inclusive)
-//   getWeights()                           -> []  (WHOOP weight is ignored by design)
+//   getWeights(user, startYmd, endYmd)     -> [{ date, time, weightLbs, undated: true }]  (profile weight, see below)
 //   getWorkouts(user, startYmd, endYmd)    -> [{ date, start, end, type, category, durationMinutes,
 //                                               moderateMinutes, vigorousMinutes, effortPoints, isStrength, scored }]
 //
@@ -111,9 +111,28 @@ function parseDailySteps(cycles, startYmd, endYmd) {
 
 // --- Weight ------------------------------------------------------------------
 
-// WHOOP weight is ignored: weigh-ins come from manual entry.
-async function getWeights() {
-  return [];
+const GRAMS_PER_LB = 453.59237;
+
+// WHOOP only exposes the weight in the member's profile (read:body_measurement),
+// with no timestamp. It is returned as a reading for the last synced day and
+// marked `undated`; syncHealthHistory stores it only when it differs from the
+// latest weight we already have, so an unchanged profile adds no new weigh-ins.
+// A failed read never breaks the step/workout sync.
+async function getWeights(user, startYmd, endYmd) {
+  let body;
+  try {
+    body = await call(user, 'v2/user/measurement/body');
+  } catch (err) {
+    console.warn(`WHOOP body measurement read failed (${err.status || ''} ${err.code || err.message})`);
+    return [];
+  }
+  return parseBodyWeight(body, endYmd);
+}
+
+function parseBodyWeight(body, dateYmd, now = new Date()) {
+  const kg = Number(body?.weight_kilogram);
+  if (!(kg > 0)) return [];
+  return [{ date: dateYmd, time: now.toISOString(), weightLbs: Math.round(((kg * 1000) / GRAMS_PER_LB) * 10) / 10, undated: true }];
 }
 
 // --- Workouts ----------------------------------------------------------------
@@ -174,6 +193,7 @@ module.exports = {
   // exported for tests
   parseDailySteps,
   parseWorkouts,
+  parseBodyWeight,
   localDate,
   cycleDate,
   offsetMinutes,
