@@ -12,6 +12,7 @@ import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Avatar from '../components/ui/Avatar'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import { localYmd } from '../utils/weighIn'
 import { useUserData } from '../hooks/useUserData'
 import { useChallenges } from '../hooks/useChallenges'
 import { useQueryClient } from '@tanstack/react-query'
@@ -79,6 +80,7 @@ const Dashboard = () => {
   })
   const [isLoadingWeight, setIsLoadingWeight] = useState(false) // Track weight fetch separately
   const [mostRecentWeightDate, setMostRecentWeightDate] = useState(null)
+  const [mostRecentWeightSource, setMostRecentWeightSource] = useState(null)
   const hasEverBeenReadyRef = useRef(false) // Track if we've ever been ready (one-way gate)
   const [hasInitialDataLoaded, setHasInitialDataLoaded] = useState(() => {
     // If we have cached data, consider initial load complete
@@ -429,6 +431,7 @@ const Dashboard = () => {
           const latest = await response.json()
           setMostRecentWeight(latest?.weight > 0 ? latest.weight : null)
           setMostRecentWeightDate(latest?.date || null)
+          setMostRecentWeightSource(latest?.source || null)
         }
       } catch (err) {
         console.error('Failed to fetch most recent weight:', err)
@@ -561,6 +564,12 @@ const Dashboard = () => {
 
   // Handle weight submission
   const handleWeightSubmitted = async (newWeight) => {
+    // Show the new weigh-in right away; it is now the newest stored weight
+    if (newWeight > 0) {
+      setMostRecentWeight(newWeight)
+      setMostRecentWeightDate(new Date().toISOString())
+      setMostRecentWeightSource('manual')
+    }
     // Refresh participant data immediately
     if (activeChallenge?._id && user?.sub) {
       try {
@@ -825,8 +834,10 @@ const Dashboard = () => {
   // (participantData.lastWeight); otherwise the most recent synced weight.
   const weightValue = (() => {
     const isWeighInDay = !!(shouldPromptForWeight && activeChallenge)
+    // Every weigh-in (synced or entered here) is stored as the newest weight, so
+    // that is the current weight on any day; older summaries are only fallbacks.
     const weightToShow = isWeighInDay
-      ? (participantData?.lastWeight ?? mostRecentWeight ?? currentUserData?.weight)
+      ? (mostRecentWeight ?? participantData?.lastWeight ?? currentUserData?.weight)
       : (mostRecentWeight ?? currentUserData?.weight)
     return weightToShow !== null && weightToShow !== undefined
       ? `${weightToShow.toFixed(1)} lbs`
@@ -1018,7 +1029,9 @@ const Dashboard = () => {
                     className="btn btn-primary mt-4 w-full"
                   >
                     <Icon name="check-circle" className="h-5 w-5" />
-                    Confirm weight
+                    {mostRecentWeightSource === 'manual' && mostRecentWeightDate && localYmd(new Date(mostRecentWeightDate)) === localYmd()
+                      ? "Change today's weight"
+                      : 'Confirm or correct weight'}
                   </button>
                 )}
               </StatCard>

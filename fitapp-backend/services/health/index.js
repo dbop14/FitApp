@@ -113,15 +113,21 @@ async function latestStoredWeight(userId) {
   return row ? { weight: row.weight, date: row.date, source: row.source } : null;
 }
 
-// Undated readings (WHOOP's profile weight) count only when the value changed:
-// otherwise every sync would log a new weigh-in for the same weight.
+// Undated readings (WHOOP's profile weight) count only when the source's value
+// changed since it last reported (user.profileWeightLbs). Otherwise every sync
+// would log the same weight again, and a manual correction on a weigh-in day
+// would be undone by the next day's sync. With no previous report, compare with
+// the latest stored weigh-in.
 const SAME_WEIGHT_LBS = 0.1;
-async function keepChangedWeights(userId, weights) {
+async function keepChangedWeights(user, weights) {
   const dated = weights.filter((w) => !w.undated);
   const undated = weights.filter((w) => w.undated);
   if (!undated.length) return dated;
-  const stored = await latestStoredWeight(userId);
-  let last = dated.length ? dated[dated.length - 1].weightLbs : stored?.weight ?? null;
+  let last = user.profileWeightLbs > 0 ? user.profileWeightLbs : null;
+  if (last === null) {
+    const stored = await latestStoredWeight(user.googleId);
+    last = dated.length ? dated[dated.length - 1].weightLbs : stored?.weight ?? null;
+  }
   const kept = [...dated];
   for (const w of undated) {
     if (last === null || Math.abs(last - w.weightLbs) >= SAME_WEIGHT_LBS) {
@@ -174,7 +180,8 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
     adapter.getWeights(user, startYmd, endYmd),
     adapter.getWorkouts(user, startYmd, endYmd),
   ]);
-  const weights = await keepChangedWeights(user.googleId, rawWeights);
+  const weights = await keepChangedWeights(user, rawWeights);
+  const profileReading = rawWeights.filter((w) => w.undated).at(-1);
   const rows = buildDailyRows({ steps, weights, workouts });
   await writeRows(user.googleId, rows, adapter.name);
   const today = rows.find((r) => r.date === endYmd) || { date: endYmd };
@@ -185,6 +192,7 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
   // Keep the User summary fields current for existing screens.
   user.steps = today.steps ?? user.steps ?? 0;
   if (latestWeight) user.weight = latestWeight;
+  if (profileReading) user.profileWeightLbs = profileReading.weightLbs;
   user.lastSync = now;
   await user.save();
   return { source: adapter.name, rows, today, latestWeight };

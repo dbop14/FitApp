@@ -195,6 +195,29 @@ test('a manual weigh-in on the synced day beats the WHOOP profile weight', async
   assert.equal((await User.findOne({ googleId: 'wh-user' })).weight, 195);
 });
 
+test('a manual correction is not undone by the next sync while WHOOP still reports the old weight', async () => {
+  const rowsByDay = async () => Object.fromEntries((await FitnessHistory.find({ userId: 'wh-user' }).lean()).map((r) => [health.todayYmd(r.date), r]));
+  mockWhoop(); // WHOOP says 197.4
+  await health.syncHealthHistory(await connectedUser(), { days: 3, now: new Date('2026-11-09T20:00:00Z') });
+  assert.equal((await rowsByDay())['2026-11-09'].weight, 197.4);
+
+  // The user corrects the weigh-in day by hand (what PUT .../participant/:userId/weight stores)
+  await FitnessHistory.updateOne({ userId: 'wh-user', date: ymd('2026-11-09') }, { $set: { weight: 193.2, source: 'manual' } });
+
+  // Next day: WHOOP still reports 197.4 -> nothing new, correction stands
+  await health.syncHealthHistory(await User.findOne({ googleId: 'wh-user' }), { days: 3, now: new Date('2026-11-10T20:00:00Z') });
+  let rows = await rowsByDay();
+  assert.equal(rows['2026-11-09'].weight, 193.2, 'manual correction kept');
+  assert.equal(rows['2026-11-10']?.weight, undefined, 'old WHOOP weight not logged again');
+  assert.equal((await User.findOne({ googleId: 'wh-user' })).weight, 193.2);
+
+  // The user updates WHOOP -> the new value is logged
+  mockWhoop({ bodyWeightKg: 192 / 2.20462262 });
+  await health.syncHealthHistory(await User.findOne({ googleId: 'wh-user' }), { days: 3, now: new Date('2026-11-11T20:00:00Z') });
+  rows = await rowsByDay();
+  assert.equal(rows['2026-11-11'].weight, 192);
+});
+
 test('a failed WHOOP weight read does not break the sync', async () => {
   mockWhoop({ failBody: true });
   const user = await connectedUser();

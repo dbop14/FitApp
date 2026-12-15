@@ -7,6 +7,9 @@ const UserSchema = new mongoose.Schema({
   picture: String, // Add profile picture field
   steps: Number,
   weight: Number,
+  // Last undated profile weight a source reported (WHOOP), in lbs. A new reading is
+  // logged only when this changes, so a manual correction is not undone next sync.
+  profileWeightLbs: Number,
   lastSync: Date,
   accessToken: String,
   refreshToken: String,

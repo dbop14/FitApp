@@ -6,6 +6,9 @@ import { fetchWithAuth, getApiUrl } from '../utils/apiService'
 import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import LineChart from '../components/ui/LineChart'
+import WeightInputModal from '../components/WeightInputModal'
+import { isWeighInDayToday } from '../utils/weighIn'
+import { useChallenges } from '../hooks/useChallenges'
 
 /**
  * WeightHistory Page Component
@@ -36,6 +39,15 @@ const WeightHistory = () => {
   const svgRef = useRef(null)
   const fetchIdRef = useRef(0) // Track fetch requests to ignore stale responses
   const [latestWeighIn, setLatestWeighIn] = useState(null) // newest weigh-in of any age, for the summary card
+  const [showWeightModal, setShowWeightModal] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0) // bumped after a weigh-in is saved to refetch
+  // The weigh-in form needs a challenge whose weigh-in day is today: the selected
+  // one, else any of the user's challenges (the selection can be empty here).
+  const { data: myChallenges } = useChallenges()
+  const weighInChallenge = isWeighInDayToday(activeChallenge)
+    ? activeChallenge
+    : (myChallenges || []).find((c) => isWeighInDayToday(c)) || null
+  const weighInToday = !!weighInChallenge
 
   useEffect(() => {
     if (!user?.sub) return
@@ -47,7 +59,7 @@ const WeightHistory = () => {
       })
       .catch(() => {})
     return () => { cancelled = true }
-  }, [user?.sub])
+  }, [user?.sub, refreshKey])
   
   // Helper to generate cache key for date range
   const getCacheKey = (start, end, mode, offset) => {
@@ -461,7 +473,7 @@ const WeightHistory = () => {
     }
     
     fetchWeightHistory()
-  }, [user?.sub, user?.lastSync, currentDateRange, viewMode, dateRangeOffset])
+  }, [user?.sub, user?.lastSync, currentDateRange, viewMode, dateRangeOffset, refreshKey])
 
   // Check if previous period has weight data
   useEffect(() => {
@@ -552,7 +564,7 @@ const WeightHistory = () => {
     }
     
     checkPreviousPeriodData()
-  }, [user?.sub, user?.lastSync, viewMode, dateRangeOffset])
+  }, [user?.sub, user?.lastSync, viewMode, dateRangeOffset, refreshKey])
 
   // Navigate date range
   const navigateDateRange = (direction) => {
@@ -780,6 +792,12 @@ const WeightHistory = () => {
                   </div>
                 </div>
               )}
+              {weighInToday && (
+                <button type="button" onClick={() => setShowWeightModal(true)} className="btn btn-on-brand mt-4 w-full">
+                  <Icon name="edit" className="h-4 w-4" />
+                  Log or correct today's weight
+                </button>
+              )}
             </section>
 
             {/* Chart */}
@@ -859,6 +877,19 @@ const WeightHistory = () => {
           </div>
         )}
       </div>
+
+      {weighInChallenge && (
+        <WeightInputModal
+          isOpen={showWeightModal}
+          onClose={() => setShowWeightModal(false)}
+          challenge={weighInChallenge}
+          user={user}
+          onWeightSubmitted={() => {
+            setSelectedDay(null)
+            setRefreshKey((k) => k + 1)
+          }}
+        />
+      )}
     </>
   )
 }

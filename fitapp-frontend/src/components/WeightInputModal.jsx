@@ -3,6 +3,7 @@ import { fetchWithAuth, getApiUrl } from '../utils/apiService'
 import Modal from './ui/Modal'
 import Icon from './ui/Icon'
 import LoadingSpinner from './ui/LoadingSpinner'
+import { isWeighInDayToday, localYmd, WEIGHT_SOURCE_NAMES } from '../utils/weighIn'
 
 /**
  * WeightInputModal Component
@@ -20,9 +21,6 @@ import LoadingSpinner from './ui/LoadingSpinner'
  * @param {function} onWeightSubmitted - Callback when weight is successfully submitted
  * @param {object} user - Current user object (includes dataSource: 'google-fit' | 'fitbit')
  */
-// Where a pre-filled weight came from. WHOOP weight is not used, so WHOOP users
-// see their last logged weight ('history').
-const WEIGHT_SOURCE_LABELS = { 'google-fit': 'Google Fit', fitbit: 'Fitbit', 'google-health': 'Google Health', history: 'your last weigh-in' }
 
 const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user }) => {
   const [weight, setWeight] = useState('')
@@ -30,65 +28,13 @@ const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const [isWeighInDay, setIsWeighInDay] = useState(false)
-  const [weightSource, setWeightSource] = useState(null) // a WEIGHT_SOURCE_LABELS key, or 'manual'
+  const [weightSource, setWeightSource] = useState(null) // where the pre-filled value came from, or 'manual' once edited
   const isPrefilled = Boolean(weightSource && weightSource !== 'manual')
+  const [prefill, setPrefill] = useState(null) // { weight, date, source } of the newest stored weigh-in
 
-  // Check if today is a weigh-in day (including first weigh-in day for future challenges)
+  // Only available on the challenge's weigh-in day while it is running
   useEffect(() => {
-    if (!challenge?.weighInDay) {
-      setIsWeighInDay(false)
-      return
-    }
-
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    
-    // Parse startDate (handle both date-only and datetime formats)
-    let startDate = null
-    if (challenge.startDate) {
-      if (challenge.startDate.includes('T')) {
-        startDate = new Date(challenge.startDate)
-      } else {
-        const dateMatch = challenge.startDate.match(/^(\d{4})-(\d{2})-(\d{2})/)
-        if (dateMatch) {
-          startDate = new Date(parseInt(dateMatch[1]), parseInt(dateMatch[2]) - 1, parseInt(dateMatch[3]))
-        } else {
-          startDate = new Date(challenge.startDate)
-        }
-      }
-      startDate.setHours(0, 0, 0, 0)
-    }
-    
-    const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
-    const todayDayName = dayNames[today.getDay()]
-    const isTodayWeighInDay = challenge.weighInDay.toLowerCase() === todayDayName
-    
-    if (!isTodayWeighInDay) {
-      setIsWeighInDay(false)
-      return
-    }
-    
-    // Check if challenge has started
-    const challengeHasStarted = startDate && today >= startDate
-    
-    // Check if today is the first day of the challenge
-    const isFirstDay = startDate && today.getTime() === startDate.getTime()
-    
-    // For future challenges (not started yet), only show on the first weigh-in day after start
-    // For ongoing challenges, show on regular weigh-in days
-    if (!challengeHasStarted) {
-      // Challenge hasn't started yet - don't show weight input
-      setIsWeighInDay(false)
-    } else if (isFirstDay && isTodayWeighInDay) {
-      // Challenge starts today and today is weigh-in day - show to set starting weight
-      setIsWeighInDay(true)
-    } else if (isFirstDay) {
-      // Challenge starts today but not a weigh-in day - wait for first weigh-in day
-      setIsWeighInDay(false)
-    } else {
-      // Challenge has started and it's a regular weigh-in day
-      setIsWeighInDay(true)
-    }
+    setIsWeighInDay(isWeighInDayToday(challenge))
   }, [challenge])
 
   // Auto-fetch most recent weight when modal opens on weigh-in day
@@ -98,67 +44,41 @@ const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user 
     }
   }, [isOpen, isWeighInDay, user?.sub])
 
-  // Fetch the most recent weight from user's data source (Google Fit or Fitbit) or fitness history
+  // Pre-fill with the newest stored weigh-in (manual, Google Health or WHOOP).
+  // For server-synced sources, GET userdata first so today's data is pulled in.
   const fetchMostRecentWeight = async () => {
     setLoading(true)
     setError(null)
+    setPrefill(null)
     const dataSource = user?.dataSource || 'google-fit'
-    // Weight comes from Google Fit (legacy) or Google Health; WHOOP weight is not
-    // used, so WHOOP and no-source users get their last logged weight.
-    const sourceLabel = WEIGHT_SOURCE_LABELS[dataSource] || 'your last weigh-in'
-
     try {
       const apiUrl = getApiUrl()
-      let mostRecentWeight = null
-
-      if (dataSource !== 'google-fit') {
-        // Server-synced sources: GET userdata syncs (when possible) and returns the stored weight
-        const response = await fetchWithAuth(`${apiUrl}/api/user/userdata?googleId=${user.sub}`)
-        if (response.ok) {
-          const data = await response.json()
-          mostRecentWeight = data.weight ?? user?.weight
-        }
+      if (dataSource === 'google-fit') {
+        await fetch(`${apiUrl}/api/sync-google-fit/${user.sub}`).catch(() => {})
       } else {
-        // Google Fit: sync endpoint returns most recent weight
-        const response = await fetch(`${apiUrl}/api/sync-google-fit/${user.sub}`)
-        if (response.ok) {
-          const data = await response.json()
-          mostRecentWeight = data.weight ?? user?.weight
-        }
+        await fetchWithAuth(`${apiUrl}/api/user/userdata?googleId=${user.sub}`).catch(() => {})
       }
-
-      if (!mostRecentWeight && (user?.weight && user.weight > 0)) {
-        mostRecentWeight = user.weight
-      }
-
-      // If still no weight, try fitness history (works for both Fitbit and Google Fit)
-      if ((!mostRecentWeight || mostRecentWeight <= 0) && user?.sub) {
-        const historyResponse = await fetchWithAuth(`${apiUrl}/api/user/fitness-history/${user.sub}?limit=30`)
-        if (historyResponse.ok) {
-          const history = await historyResponse.json()
-          const entry = history.find(e => e.weight != null && e.weight > 0)
-          if (entry) mostRecentWeight = entry.weight
-        }
-      }
-
-      const weightSourceKey = WEIGHT_SOURCE_LABELS[dataSource] ? dataSource : 'history'
-      if (mostRecentWeight && mostRecentWeight > 0) {
-        setWeight(mostRecentWeight.toFixed(1))
-        setWeightSource(weightSourceKey)
+      const response = await fetchWithAuth(`${apiUrl}/api/user/latest-weight/${user.sub}`)
+      const latest = response.ok ? await response.json() : null
+      const value = latest?.weight > 0 ? latest.weight : user?.weight > 0 ? user.weight : null
+      if (value) {
+        setWeight(Number(value).toFixed(1))
+        setWeightSource(latest?.source || 'history')
+        setPrefill(latest?.weight > 0 ? latest : { weight: value, date: null, source: null })
       } else {
         setWeight('')
         setWeightSource(null)
-        setError('No weight data found. Please enter your weight manually.')
+        setError('No weight found yet. Enter your weight below.')
       }
     } catch (err) {
       console.error('Error fetching weight:', err)
-      if (user?.weight && user.weight > 0) {
+      if (user?.weight > 0) {
         setWeight(user.weight.toFixed(1))
-        setWeightSource(WEIGHT_SOURCE_LABELS[dataSource] ? dataSource : 'history')
+        setWeightSource('history')
       } else {
         setWeight('')
         setWeightSource(null)
-        setError(`Unable to fetch weight from ${sourceLabel}. Please enter manually.`)
+        setError('Could not load your latest weight. Enter your weight below.')
       }
     } finally {
       setLoading(false)
@@ -228,12 +148,19 @@ const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user 
   if (!isOpen || !isWeighInDay) return null
 
   const weightValid = weight.trim() && !isNaN(parseFloat(weight)) && parseFloat(weight) > 0
+  const prefillDay = prefill?.date ? localYmd(new Date(prefill.date)) : null
+  const loggedToday = prefill?.source === 'manual' && prefillDay === localYmd()
+  const prefillFrom = WEIGHT_SOURCE_NAMES[prefill?.source] || 'your last weigh-in'
+  const prefillOn = prefill?.date
+    ? new Date(prefill.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+    : null
+  const edited = prefill && weightValid && Math.abs(parseFloat(weight) - prefill.weight) >= 0.05
 
   return (
     <Modal
       isOpen
       onClose={submitting ? undefined : onClose}
-      title="Confirm your weight"
+      title={loggedToday ? "Change today's weigh-in" : "Today's weigh-in"}
       icon="scale"
       footer={
         !loading && (
@@ -243,7 +170,7 @@ const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user 
             </button>
             <button onClick={handleSubmit} disabled={!weightValid || submitting} className="btn btn-primary">
               <Icon name="check" className="h-4 w-4" />
-              {submitting ? 'Confirming...' : 'Confirm weight'}
+              {submitting ? 'Saving...' : edited || !prefill ? 'Save weight' : 'Confirm weight'}
             </button>
           </>
         )
@@ -269,12 +196,27 @@ const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user 
         </div>
       ) : (
         <div className="space-y-4">
-          {isPrefilled && weight && (
-            <div className="callout callout-success">
-              <Icon name="check-circle" className="mt-0.5 h-5 w-5 shrink-0" />
+          {prefill && (
+            <div className={`callout ${loggedToday ? 'callout-success' : 'callout-info'}`}>
+              <Icon name={loggedToday ? 'check-circle' : 'scale'} className="mt-0.5 h-5 w-5 shrink-0" />
               <div>
-                <p className="font-semibold">Most recent weight from {WEIGHT_SOURCE_LABELS[weightSource] || 'your last weigh-in'}</p>
-                <p className="opacity-90">Confirm it, or edit it if it's not right.</p>
+                {loggedToday ? (
+                  <>
+                    <p className="font-semibold">You logged {prefill.weight.toFixed(1)} lbs today</p>
+                    <p className="opacity-90">Enter a new value to change it.</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-semibold">
+                      Latest weight: {prefill.weight.toFixed(1)} lbs
+                      {prefill.source ? ` from ${prefillFrom}` : ''}
+                      {prefillOn ? ` on ${prefillOn}` : ''}
+                    </p>
+                    <p className="opacity-90">
+                      If it's wrong or from the wrong day, enter your correct weight. It replaces today's synced weight and counts for this weigh-in.
+                    </p>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -303,7 +245,7 @@ const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user 
               }}
             />
             <p className="mt-1.5 text-sm text-ink-muted">
-              {isPrefilled ? "Confirm this weight or edit it if it's not accurate." : 'Enter your current weight in pounds.'}
+              {prefill ? 'Edit the number to correct it, or confirm it as is.' : 'Enter your current weight in pounds.'}
             </p>
           </div>
 
