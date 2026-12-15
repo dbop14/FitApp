@@ -106,6 +106,32 @@ function buildDailyRows({ steps, weights, workouts }) {
   return [...rows.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
+// The user's most recent stored weight, however old (null if none).
+async function latestStoredWeight(userId) {
+  const row = await FitnessHistory.findOne({ userId, weight: { $gt: 0 } })
+    .sort({ date: -1, updatedAt: -1 }).select('date weight source').lean();
+  return row ? { weight: row.weight, date: row.date, source: row.source } : null;
+}
+
+// Undated readings (WHOOP's profile weight) count only when the value changed:
+// otherwise every sync would log a new weigh-in for the same weight.
+const SAME_WEIGHT_LBS = 0.1;
+async function keepChangedWeights(userId, weights) {
+  const dated = weights.filter((w) => !w.undated);
+  const undated = weights.filter((w) => w.undated);
+  if (!undated.length) return dated;
+  const stored = await latestStoredWeight(userId);
+  let last = dated.length ? dated[dated.length - 1].weightLbs : stored?.weight ?? null;
+  const kept = [...dated];
+  for (const w of undated) {
+    if (last === null || Math.abs(last - w.weightLbs) >= SAME_WEIGHT_LBS) {
+      kept.push(w);
+      last = w.weightLbs;
+    }
+  }
+  return kept;
+}
+
 // Write rows to FitnessHistory. Finalized days keep their steps/activity (the
 // model drops those writes); a manual weigh-in on a day is never overwritten.
 async function writeRows(userId, rows, source) {
@@ -143,15 +169,19 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
   if (!adapter) return null;
   const endYmd = todayYmd(now);
   const startYmd = fromDayNumber(dayNumber(endYmd) - (days - 1));
-  const [steps, weights, workouts] = await Promise.all([
+  const [steps, rawWeights, workouts] = await Promise.all([
     adapter.getDailySteps(user, startYmd, endYmd),
     adapter.getWeights(user, startYmd, endYmd),
     adapter.getWorkouts(user, startYmd, endYmd),
   ]);
+  const weights = await keepChangedWeights(user.googleId, rawWeights);
   const rows = buildDailyRows({ steps, weights, workouts });
   await writeRows(user.googleId, rows, adapter.name);
   const today = rows.find((r) => r.date === endYmd) || { date: endYmd };
-  const latestWeight = weights.length ? weights[weights.length - 1].weightLbs : null;
+  // Current weight = newest stored weigh-in of any source (a manual entry on a
+  // day beats the synced value), so it never goes stale or blank.
+  const latest = await latestStoredWeight(user.googleId);
+  const latestWeight = latest ? latest.weight : null;
   // Keep the User summary fields current for existing screens.
   user.steps = today.steps ?? user.steps ?? 0;
   if (latestWeight) user.weight = latestWeight;
@@ -171,6 +201,8 @@ module.exports = {
   syncHealthHistory,
   buildDailyRows,
   writeRows,
+  latestStoredWeight,
+  keepChangedWeights,
   todayYmd,
   ymdToLocalDate,
 };

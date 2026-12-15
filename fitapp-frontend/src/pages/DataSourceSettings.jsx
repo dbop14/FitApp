@@ -376,7 +376,7 @@ const DataSourceSettings = () => {
                 onConnect={handleConnectWhoop}
                 onDisconnect={handleDisconnectWhoop}
                 connectLabel="Connect WHOOP"
-                blurb="Syncs steps and workouts (with heart-rate zones) from WHOOP. Log weigh-ins in FitApp. Sleep and recovery are not read."
+                blurb="Syncs steps, workouts (with heart-rate zones) and the body weight in your WHOOP profile. Sleep and recovery are not read."
                 activeText="Your steps and workouts sync from WHOOP"
               />
             )}
