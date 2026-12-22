@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Challenges are private: every challenge, leaderboard and chat route checks who is signed in, and
   only Participants can see a Challenge. Joining needs the Challenge Code. Public challenges are gone.
 - The token in a Google Health connect link no longer works as a sign-in.
-- New Challenges get an invite-only Matrix room that isn't publicly listed. Existing rooms are unchanged.
+- New Challenges get an invite-only Matrix room that isn't publicly listed.
+  `fitapp-bot/make-rooms-private.js` does the same for existing rooms.
 - After 10 wrong Challenge Codes in 15 minutes, a User has to wait before trying another.
 - Challenge photos must really be JPG, PNG, GIF or WebP images; the file's name and label are ignored.
 
