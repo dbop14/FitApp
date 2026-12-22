@@ -94,7 +94,7 @@ router.post('/:challengeId/messages', requireParticipantOrBot, async (req, res) 
       const { announcementKey } = req.body;
       if (announcementKey !== undefined) {
         if (typeof announcementKey !== 'string' || !announcementKey) return res.status(400).json({ error: 'Invalid announcementKey' });
-        await ChatMessage.init();
+        await ChatMessage.createIndexes(); // not init(), which would remember one failure for good
       }
       const newMessage = new ChatMessage({
         announcementKey,

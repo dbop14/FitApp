@@ -294,7 +294,7 @@ const deliver = createDelivery({
     return !(await res.json()).duplicate;
   },
   saveToChat: async (announcement) => {
-    await ChatMessage.init(); // the unique index on the key must exist first
+    await ChatMessage.createIndexes(); // the unique index on the key must exist first
     try {
       await ChatMessage.create(chatFields(announcement));
       return true;
