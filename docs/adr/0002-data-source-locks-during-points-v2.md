@@ -1,0 +1,9 @@
+# A Participant's Data Source locks during a Points v2 Challenge
+
+Data Sources measure the same activity differently, so a Participant who could switch mid-Challenge could pick whichever reports more. In Points v2 we lock each Participant to the Data Source they joined with until the result is official. The cost is that someone who changes device mid-Challenge can't switch.
+
+The one exception is a single move from a Legacy Source, or from no source, to a current Data Source. Without it, Participants on Google Fit or Fitbit would be stuck on a service that has shut down.
+
+## Consequences
+
+- The lock should survive leaving and rejoining, and last through the 48 hours after the end date. The code doesn't do either yet ([#7](https://github.com/dbop14/FitApp/issues/7)).

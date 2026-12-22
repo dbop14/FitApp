@@ -32,7 +32,7 @@ deploy-both.sh     Deploys production then development
 
 - **Development:** [development/README.md](development/README.md) — `cd development && cp .env.example .env && ./deploy.sh`
 - **Production:** [production/README.md](production/README.md) — builds images from the `main` branch on GitHub, so push before deploying.
-- **Git workflow:** [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) (`feature/*` → `develop` → `main`).
+- **Git workflow:** [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) (branch from `main`, pull request back to `main`).
 
 ## Docs
 
