@@ -1,6 +1,7 @@
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { startApp } = require('./helpers');
+const { sign, startApp } = require('./helpers');
+const User = require('../models/User');
 const { connectTestDb, resetTestDb, disconnectTestDb, daysFromToday, ymd } = require('./db');
 const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
@@ -96,7 +97,7 @@ test('a manual weigh-in on a v2 challenge keeps the weight but not Classic point
   await recountV2Challenge(c);
   const res = await fetch(`${app.base}/api/challenge/${c._id}/participant/u1/weight`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sign('u1')}` },
     body: JSON.stringify({ weight: 196 }),
   });
   assert.equal(res.status, 200);
@@ -137,7 +138,7 @@ test('finalize locks days older than 48h; synced writes to them are dropped', as
 
 test('the v2 leaderboard matches the engine and ranks by total', async () => {
   const c = await seed('v2', { users: ['a', 'b'], rows: { a: { '-2': { steps: 7000 } }, b: { '-2': { steps: 12000, effortPoints: 30 } } } });
-  const res = await fetch(`${app.base}/api/leaderboard/${c._id}`);
+  const res = await fetch(`${app.base}/api/leaderboard/${c._id}`, { headers: { Authorization: `Bearer ${sign('a')}` } });
   assert.equal(res.status, 200);
   const rows = await res.json();
   assert.deepEqual(rows.map((r) => [r.userId, r.rank, r.totalPoints]), [['b', 1, 17], ['a', 2, 7]]);
@@ -152,18 +153,19 @@ test('the v2 leaderboard matches the engine and ranks by total', async () => {
 test('a Classic leaderboard response is unchanged in shape', async () => {
   const c = await seed('classic', { users: ['a'], rows: { a: { '-2': { steps: 12000 } } } });
   await internals.recalculateStepPoints();
-  const rows = await (await fetch(`${app.base}/api/leaderboard/${c._id}`)).json();
+  const rows = await (await fetch(`${app.base}/api/leaderboard/${c._id}`, { headers: { Authorization: `Bearer ${sign('a')}` } })).json();
   assert.equal(rows[0].points, 1);
   assert.equal(rows[0].breakdown, undefined);
   assert.equal(rows[0].scoringMode, undefined);
 });
 
 test('creating a challenge stores the chosen scoring mode, defaulting to classic', async () => {
+  await User.create({ googleId: 'creator', name: 'C', email: 'c@example.com' });
   const make = async (extra) => {
     const res = await fetch(`${app.base}/api/challenge`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'new', startDate: ymd(daysFromToday(1)), endDate: ymd(daysFromToday(30)), stepGoal: 10000, userGoogleId: 'creator', creatorEmail: 'c@example.com', userName: 'C', ...extra }),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sign('creator')}` },
+      body: JSON.stringify({ name: 'new', startDate: ymd(daysFromToday(1)), endDate: ymd(daysFromToday(30)), stepGoal: 10000, ...extra }),
     });
     return res;
   };

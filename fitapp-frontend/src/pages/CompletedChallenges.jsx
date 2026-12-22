@@ -151,10 +151,7 @@ const CompletedChallenges = () => {
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          _delete: true,
-          userGoogleId: user.sub
-        })
+        body: JSON.stringify({ _delete: true })
       })
 
       if (response.ok) {

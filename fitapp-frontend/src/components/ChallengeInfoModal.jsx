@@ -1,7 +1,7 @@
 import { useState, useContext, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { UserContext } from '../context/UserContext'
-import { getApiUrl } from '../utils/apiService'
+import { getApiUrl, authHeaders } from '../utils/apiService'
 import { compressImage } from '../utils/imageCompression'
 import Modal from './ui/Modal'
 import Icon from './ui/Icon'
@@ -110,12 +110,10 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
         const updateResponse = await fetch(`${apiUrl}/api/challenge/${challenge._id}`, {
           method: 'PUT',
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            ...authHeaders()
           },
-          body: JSON.stringify({
-            name: editData.name.trim(),
-            userGoogleId: user.sub
-          })
+          body: JSON.stringify({ name: editData.name.trim() })
         })
 
         if (!updateResponse.ok) {
@@ -135,6 +133,7 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
 
           const photoResponse = await fetch(`${apiUrl}/api/challenge/${challenge._id}/photo`, {
             method: 'PUT',
+            headers: authHeaders(),
             body: formData
           })
 
@@ -171,7 +170,7 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
       }
 
       // Fetch the updated challenge from the backend to get all latest data
-      const fetchResponse = await fetch(`${apiUrl}/api/challenge/${challenge._id}`)
+      const fetchResponse = await fetch(`${apiUrl}/api/challenge/${challenge._id}`, { headers: authHeaders() })
       if (fetchResponse.ok) {
         const updatedChallenge = await fetchResponse.json()
         onUpdate(updatedChallenge)
@@ -209,7 +208,7 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
   const handleEndChallenge = () => {
     if (window.confirm('Are you sure you want to end this challenge? This will set the end date to today.')) {
       const today = new Date().toISOString().split('T')[0]
-      onUpdate({ ...challenge, endDate: today, userGoogleId: user?.sub })
+      onUpdate({ ...challenge, endDate: today })
       onClose()
     }
   }
@@ -262,12 +261,9 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${localStorage.getItem('fitapp_jwt_token')}`
+            ...authHeaders()
           },
-          body: JSON.stringify({
-            _delete: true,
-            userGoogleId: user?.sub
-          })
+          body: JSON.stringify({ _delete: true })
         })
 
         if (response.ok) {
@@ -327,7 +323,7 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
           throw new Error('User ID is missing. Please log in again and try again.');
         }
         
-        const apiUrl = `/api/leaderboard/${challenge._id}/participants/${user.sub}`;
+        const apiUrl = `${getApiUrl()}/api/leaderboard/${challenge._id}/participants/${user.sub}`;
         console.log(`🔗 API URL: ${apiUrl}`);
         
         // Create a timeout promise
@@ -339,9 +335,7 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
         const response = await Promise.race([
           fetch(apiUrl, {
             method: 'DELETE',
-            headers: {
-              'Content-Type': 'application/json',
-            },
+            headers: authHeaders(),
           }),
           timeoutPromise
         ]);

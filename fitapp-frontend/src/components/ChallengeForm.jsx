@@ -1,6 +1,7 @@
 import { useState, useEffect, useContext } from 'react'
 import { UserContext } from '../context/UserContext'
 import { API_BASE_URL } from '../utils/constants'
+import { authHeaders } from '../utils/apiService'
 import { compressImage } from '../utils/imageCompression'
 import Modal from './ui/Modal'
 import Icon from './ui/Icon'
@@ -69,7 +70,6 @@ const ChallengeForm = ({ onCreate, onClose }) => {
   const handleSubmit = async (e) => {
     e.preventDefault()
 
-    const token = localStorage.getItem('fitapp_access_token')
     // Combine date and time for start and end
     const startDateTime = startDate && startTime ? `${startDate}T${startTime}:00` : startDate
     const endDateTime = endDate && endTime ? `${endDate}T${endTime}:00` : endDate
@@ -100,11 +100,6 @@ const ChallengeForm = ({ onCreate, onClose }) => {
       botName,
       botAvatar,
       challengeCode,
-      isPublic: true, // Default to public
-      creatorEmail: user?.email, // Add creator's email for backend
-      userGoogleId: user?.sub, // Add creator's Google ID for admin field
-      picture: user?.picture, // Add creator's profile picture
-      userName: user?.name, // Add creator's actual name
       startingWeight: null, // Starting weight will be set on first weigh-in day
       weighInDay,
       scoringMode
@@ -125,8 +120,8 @@ const ChallengeForm = ({ onCreate, onClose }) => {
       const res = await fetch(`${API_BASE_URL}/api/challenge`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
-          // Removed Authorization header since backend doesn't require it
+          'Content-Type': 'application/json',
+          ...authHeaders()
         },
         body: JSON.stringify(challengeData)
       })
@@ -154,7 +149,9 @@ const ChallengeForm = ({ onCreate, onClose }) => {
           console.error('❌ Photo upload failed:', photoError)
           // If photo upload fails, delete the challenge and show error
           await fetch(`${API_BASE_URL}/api/challenge/${result.challenge._id}`, {
-            method: 'DELETE'
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', ...authHeaders() },
+            body: JSON.stringify({ _delete: true })
           })
           throw new Error(`Challenge creation failed: ${photoError.message}`)
         }
@@ -184,6 +181,7 @@ const ChallengeForm = ({ onCreate, onClose }) => {
 
       const res = await fetch(`${API_BASE_URL}/api/challenge/${challengeId}/photo`, {
         method: 'POST',
+        headers: authHeaders(),
         body: formData
       })
 

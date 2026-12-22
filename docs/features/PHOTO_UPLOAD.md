@@ -39,7 +39,7 @@ This feature allows users to upload profile photos when creating challenges, and
 - Unique filename generation
 
 #### 3. New API Endpoints
-- `POST /api/challenge/:challengeId/photo` - Upload new photo
+- `POST /api/challenge/:challengeId/photo` - Upload new photo (admin only)
 - `PUT /api/challenge/:challengeId/photo` - Update photo (admin only)
 - `DELETE /api/challenge/:challengeId/photo` - Delete photo (admin only)
 

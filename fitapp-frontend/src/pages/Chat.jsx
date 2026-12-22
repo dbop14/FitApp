@@ -554,12 +554,8 @@ const Chat = () => {
       setSaving(true);
       
       const messageData = {
-        sender: user.name || user.email,
-        message: newMessage.trim(),
-        timestamp: new Date().toISOString(),
-        userPicture: user.picture,
-        userId: user.sub, // Add userId to properly identify the sender
-        userEmail: user.email // Add userEmail for backend verification
+        // The backend fills in who sent it from the sign-in token
+        message: newMessage.trim()
       };
       
       // Send message using chat service

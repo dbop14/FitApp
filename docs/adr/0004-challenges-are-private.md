@@ -4,5 +4,4 @@ FitApp is for friends and family, and a Challenge exposes its Participants' step
 
 ## Consequences
 
-- The `isPublic` field and the endpoint that lists public Challenges are leftovers. Don't build on them; [#3](https://github.com/dbop14/FitApp/issues/3) removes them.
 - New routes that touch a Challenge must check that the signed-in User is a Participant.

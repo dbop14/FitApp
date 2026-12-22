@@ -1,14 +1,17 @@
 const { redactEmail } = require('../utils/redact');
 const express = require('express');
+const mongoose = require('mongoose');
 const router = express.Router();
 const ChallengeParticipant = require('../models/ChallengeParticipant');
 const Challenge = require('../models/Challenge');
 const User = require('../models/User');
 const ChatMessage = require('../models/ChatMessage');
 const FitnessHistory = require('../models/FitnessHistory');
+const requireSelf = require('../middleware/requireSelf');
+const { requireUser, requireParticipantOrBot } = require('../middleware/challengeAccess');
 
-// GET leaderboard for a challenge
-router.get('/:challengeId', async (req, res) => {
+// GET leaderboard for a challenge (the bot reads it for Points v2 announcements)
+router.get('/:challengeId', requireParticipantOrBot, async (req, res) => {
   const { challengeId } = req.params;
   try {
     // Points v2 challenges are scored by the engine; Classic continues below unchanged.
@@ -231,107 +234,40 @@ async function buildV2Leaderboard(challenge) {
   return rows;
 }
 
-// POST to add a participant to a challenge
-router.post('/:challengeId/participants', async (req, res) => {
+// POST to join a challenge as the signed-in user: { challengeCode, startingWeight? }
+router.post('/:challengeId/participants', requireUser, async (req, res) => {
   const { challengeId } = req.params;
-  const { userId, email, name, startingWeight = 154, picture } = req.body;
-
-  // Validate required fields
-  if (!userId || !email || !name) {
-    return res.status(400).json({ 
-      error: 'Missing required fields: userId, email, and name are required' 
-    });
-  }
-
-  // Validate Google ID format (should be a valid string)
-  if (typeof userId !== 'string' || userId.trim().length === 0) {
-    return res.status(400).json({ 
-      error: 'Invalid Google ID: must be a valid string' 
-    });
-  }
-
-  // Convert challengeId to string for consistency
-  // Ensure it's the string representation of the ObjectId
-  let challengeIdStr = String(challengeId);
-  // If it's a valid ObjectId, ensure we use the canonical string format
-  const mongoose = require('mongoose');
-  if (mongoose.Types.ObjectId.isValid(challengeIdStr)) {
-    // Normalize to ensure consistent format
-    challengeIdStr = new mongoose.Types.ObjectId(challengeIdStr).toString();
-  }
+  const userId = req.user.googleId;
+  const { challengeCode, startingWeight } = req.body;
 
   try {
-    // First, verify the challenge exists
-    const challenge = await Challenge.findById(challengeIdStr);
+    const challenge = mongoose.isValidObjectId(challengeId) ? await Challenge.findById(challengeId) : null;
     if (!challenge) {
-      return res.status(404).json({ 
-        error: 'Challenge not found',
-        details: `No challenge exists with ID: ${challengeIdStr}`
-      });
+      return res.status(404).json({ error: 'Challenge not found' });
     }
-
-    // Check if participant already exists
-    const existingParticipant = await ChallengeParticipant.findOne({ 
-      challengeId: challengeIdStr, 
-      userId 
-    });
-
-    if (existingParticipant) {
-      return res.status(400).json({ 
-        error: 'User is already a participant in this challenge' 
-      });
+    // The Challenge Code is the only way in; knowing the challenge's ID is not enough.
+    if (typeof challengeCode !== 'string' || !challengeCode || challengeCode !== challenge.challengeCode) {
+      return res.status(403).json({ error: 'That challenge code is not right' });
     }
+    const challengeIdStr = challenge._id.toString();
 
-    // Verify user exists or create with valid Google ID
-    let user = await User.findOne({ googleId: userId });
+    const user = await User.findOne({ googleId: userId });
     if (!user) {
-      // Only create user if we have a valid Google ID
-      if (userId && userId.trim().length > 0) {
-        user = new User({
-          googleId: userId,
-          name: name,
-          email: email,
-          picture: picture || null, // Include profile picture if provided
-          steps: 0,
-          weight: startingWeight,
-          lastSync: new Date()
-        });
-        await user.save();
-        console.log(`✅ Created new user: ${redactEmail(email)} (${userId}) with picture: ${picture ? 'yes' : 'no'}`);
-      } else {
-        return res.status(400).json({ 
-          error: 'Invalid Google ID: cannot create user without valid Google ID' 
-        });
-      }
-    } else {
-      // Update existing user info, including picture if provided
-      user.name = name;
-      user.email = email;
-      if (picture) {
-        user.picture = picture; // Update picture if provided
-      }
-      await user.save();
-      console.log(`✅ Updated existing user: ${redactEmail(email)} (${userId}) with picture: ${picture ? 'yes' : 'no'}`);
+      return res.status(401).json({ error: 'Sign in again' });
     }
 
-    // Check if challenge starts in the future (challenge already fetched above on line 214)
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const challengeStart = challenge.startDate ? new Date(challenge.startDate) : null;
-    if (challengeStart) {
-      challengeStart.setHours(0, 0, 0, 0);
+    if (await ChallengeParticipant.exists({ challengeId: challengeIdStr, userId })) {
+      return res.status(400).json({ error: 'User is already a participant in this challenge', challenge });
     }
-    const isFutureChallenge = challengeStart && challengeStart > today;
-    
-    // For ALL challenges (future or current), startingWeight should be null until confirmed on first weigh-in day
-    // Only set lastWeight if we have a value (for display purposes), but startingWeight stays null
-    const validStartingWeight = null; // Always null until confirmed on first weigh-in day
+
+    // startingWeight stays null until it is confirmed at the first weigh-in
+    const validStartingWeight = null;
     
     // Get lastWeight from provided startingWeight or user's current weight, or null
     let validLastWeight = null;
     if (startingWeight && !isNaN(parseFloat(startingWeight))) {
       validLastWeight = parseFloat(startingWeight);
-    } else if (user && user.weight) {
+    } else if (user.weight) {
       validLastWeight = user.weight;
     }
 
@@ -350,16 +286,15 @@ router.post('/:challengeId/participants', async (req, res) => {
     });
 
     await newParticipant.save();
-    console.log(`✅ Created ChallengeParticipant record for ${redactEmail(email)} in challenge ${challengeIdStr}`);
+    console.log(`✅ Created ChallengeParticipant record for ${redactEmail(user.email)} in challenge ${challengeIdStr}`);
 
     // Update the Challenge model's participants array
-    if (!challenge.participants.includes(email)) {
-      challenge.participants.push(email);
+    if (user.email && !challenge.participants.includes(user.email)) {
+      challenge.participants.push(user.email);
       await challenge.save();
-      console.log(`✅ Updated challenge participants array for: ${redactEmail(email)}`);
     }
 
-    console.log(`✅ Added participant to challenge: ${redactEmail(email)} (${userId})`);
+    console.log(`✅ Added participant to challenge: ${redactEmail(user.email)} (${userId})`);
 
     // Note: Welcome card messages are now handled by the fitapp-bot service
     // The bot will detect new participants and send a welcomeCard automatically
@@ -369,12 +304,13 @@ router.post('/:challengeId/participants', async (req, res) => {
       message: 'Participant added successfully',
       participant: {
         userId,
-        name,
-        email,
+        name: user.name,
+        email: user.email,
         picture: user.picture, // Include picture in response
         startingWeight,
         points: 0
-      }
+      },
+      challenge // now a Participant, so the app can open it
     });
 
   } catch (err) {
@@ -389,7 +325,7 @@ router.post('/:challengeId/participants', async (req, res) => {
 });
 
 // DELETE to remove a participant from a challenge (leave challenge)
-router.delete('/:challengeId/participants/:userId', async (req, res) => {
+router.delete('/:challengeId/participants/:userId', requireSelf, async (req, res) => {
   const { challengeId, userId } = req.params;
 
   console.log(`🚪 User ${userId} attempting to leave challenge ${challengeId}`);

@@ -11,7 +11,7 @@ import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import EmptyState from '../components/ui/EmptyState'
-import { fetchWithAuth, getApiUrl } from '../utils/apiService'
+import { fetchWithAuth, getApiUrl, authHeaders } from '../utils/apiService'
 import { useChallenges } from '../hooks/useChallenges'
 
 /**
@@ -126,7 +126,8 @@ const Challenge = () => {
         
         // First, update participant data (silently fail if it doesn't work)
         await fetch(`${apiUrl}/api/update-participant/${challenge._id}/${user.sub}`, {
-          method: 'POST'
+          method: 'POST',
+          headers: authHeaders()
         }).catch(() => {})
         
         // Then fetch leaderboard
@@ -257,7 +258,7 @@ const Challenge = () => {
 
     try {
       // First, validate the challenge code
-      const response = await fetchWithAuth(`${getApiUrl()}/api/challenge/code/${challengeCode.trim()}`)
+      const response = await fetchWithAuth(`${getApiUrl()}/api/challenge/code/${encodeURIComponent(challengeCode.trim())}`)
       
       if (!response.ok) {
         const errorText = await response.text()
@@ -292,23 +293,22 @@ const Challenge = () => {
         // For future challenges, join without starting weight
         // The weight will be set on the first weigh-in day
         try {
-          const participantResponse = await fetchWithAuth(`${getApiUrl()}/api/leaderboard/${challenge._id}/participants`, {
+          const participantResponse = await fetch(`${getApiUrl()}/api/leaderboard/${challenge._id}/participants`, {
             method: 'POST',
             headers: {
-              'Content-Type': 'application/json'
+              'Content-Type': 'application/json',
+              ...authHeaders()
             },
             body: JSON.stringify({
-              userId: user.sub,
-              email: user.email,
-              name: user.name,
-              picture: user.picture,
+              challengeCode: challengeCode.trim(),
               startingWeight: null // Will be set on first weigh-in day
             })
           })
           
           if (participantResponse.ok) {
             console.log('✅ Successfully joined future challenge')
-            saveChallenge(challenge)
+            const { challenge: joinedChallenge } = await participantResponse.json()
+            saveChallenge(joinedChallenge)
             await new Promise(resolve => setTimeout(resolve, 500))
             
             if (user?.sub) {
@@ -325,7 +325,7 @@ const Challenge = () => {
             const errorData = await participantResponse.json().catch(() => ({ error: 'Unknown error' }))
             if (errorData.error === 'User is already a participant in this challenge') {
               alert('You are already a participant in this challenge.')
-              saveChallenge(challenge)
+              saveChallenge(errorData.challenge)
               setChallengeCode('')
               setShowJoinCodeModal(false)
               setValidatedChallenge(null)
@@ -378,16 +378,14 @@ const Challenge = () => {
 
     try {
       // Join the challenge using the leaderboard participants endpoint
-      const participantResponse = await fetchWithAuth(`${getApiUrl()}/api/leaderboard/${validatedChallenge._id}/participants`, {
+      const participantResponse = await fetch(`${getApiUrl()}/api/leaderboard/${validatedChallenge._id}/participants`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          ...authHeaders()
         },
         body: JSON.stringify({
-          userId: user.sub,
-          email: user.email,
-          name: user.name,
-          picture: user.picture,
+          challengeCode: challengeCode.trim(),
           startingWeight: weight
         })
       })
@@ -396,7 +394,8 @@ const Challenge = () => {
         console.log('✅ Successfully joined challenge')
         
         // Save challenge to context immediately so it's available
-        saveChallenge(validatedChallenge)
+        const { challenge: joinedChallenge } = await participantResponse.json()
+        saveChallenge(joinedChallenge)
         
         // Small delay to ensure backend has processed the participant record
         await new Promise(resolve => setTimeout(resolve, 500))
@@ -420,7 +419,7 @@ const Challenge = () => {
         if (errorData.error === 'User is already a participant in this challenge') {
           alert('You are already a participant in this challenge.')
           // Save challenge to context even if already a participant
-          saveChallenge(validatedChallenge)
+          saveChallenge(errorData.challenge)
           setChallengeCode('')
           setStartingWeight('')
           setShowStartingWeightModal(false)

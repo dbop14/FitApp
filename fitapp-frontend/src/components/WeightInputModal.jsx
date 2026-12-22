@@ -54,7 +54,7 @@ const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user 
     try {
       const apiUrl = getApiUrl()
       if (dataSource === 'google-fit') {
-        await fetch(`${apiUrl}/api/sync-google-fit/${user.sub}`).catch(() => {})
+        await fetchWithAuth(`${apiUrl}/api/sync-google-fit/${user.sub}`).catch(() => {})
       } else {
         await fetchWithAuth(`${apiUrl}/api/user/userdata?googleId=${user.sub}`).catch(() => {})
       }
