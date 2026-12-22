@@ -324,6 +324,11 @@ const DataSourceSettings = () => {
                     You joined {sourceLocks.length === 1 ? `"${sourceLocks[0].challengeName}"` : `${sourceLocks.length} Points v2 challenges`}, which{' '}
                     {sourceLocks.length === 1 ? 'uses' : 'use'} the source you had when you joined until {sourceLocks.length === 1 ? 'its result is' : 'their results are'} official, 48 hours after the last day. Leaving a challenge doesn't end this.
                   </p>
+                  {sourceLocks.every((l) => ['google-fit', 'fitbit', 'none'].includes(l.lockedSource)) && (
+                    <p className="mt-1 opacity-90">
+                      You can move once to {sourceChoices}. After that you're locked to it. Past days keep their steps.
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -346,7 +351,7 @@ const DataSourceSettings = () => {
                 <div>
                   <p className="font-semibold">Fitbit is no longer syncing</p>
                   <p className="opacity-90">
-                    Fitbit shut down its old connection on October 30, 2026. Connect Google Health to sync your Fitbit data again.
+                    Fitbit shut down its old connection on October 30, 2026. Connect {sourceChoices} to sync your steps again.
                   </p>
                 </div>
               </div>
