@@ -215,7 +215,9 @@ const Leaderboard = () => {
       if (!response.ok) {
         const errorText = await response.text()
         console.error('❌ Challenge lookup failed:', errorText)
-        alert('Challenge not found. Please check the code and try again.')
+        alert(response.status === 429
+          ? 'Too many wrong challenge codes. Please wait 15 minutes and try again.'
+          : 'Challenge not found. Please check the code and try again.')
         return
       }
 

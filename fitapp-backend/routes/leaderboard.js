@@ -12,6 +12,7 @@ const { freezeIfDue } = require('../services/scoring/freezeResult');
 const { officialAt, scoresAreClosed } = require('../services/scoring/officialResult');
 const requireSelf = require('../middleware/requireSelf');
 const { requireUser, isChallengeAdmin, requireParticipantOrBot } = require('../middleware/challengeAccess');
+const { limitCodeGuesses } = require('../middleware/codeGuessLimit');
 
 // GET leaderboard for a challenge (the bot reads it for Points v2 announcements)
 router.get('/:challengeId', requireParticipantOrBot, async (req, res) => {
@@ -299,7 +300,7 @@ async function buildV2Leaderboard(challenge) {
 }
 
 // POST to join a challenge as the signed-in user: { challengeCode, startingWeight? }
-router.post('/:challengeId/participants', requireUser, async (req, res) => {
+router.post('/:challengeId/participants', requireUser, limitCodeGuesses, async (req, res) => {
   const { challengeId } = req.params;
   const userId = req.user.googleId;
   const { challengeCode, startingWeight } = req.body;
@@ -313,6 +314,7 @@ router.post('/:challengeId/participants', requireUser, async (req, res) => {
     if (typeof challengeCode !== 'string' || !challengeCode || challengeCode !== challenge.challengeCode) {
       return res.status(403).json({ error: 'That challenge code is not right' });
     }
+    req.codeWasRight();
     const challengeIdStr = challenge._id.toString();
 
     const user = await User.findOne({ googleId: userId });
