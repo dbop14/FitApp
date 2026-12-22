@@ -1,5 +1,4 @@
-const jwt = require('jsonwebtoken');
-const { getJwtSecret } = require('../config/auth');
+const { verifySignInToken } = require('../config/auth');
 
 module.exports = function authenticateJWT(req, res, next) {
   // Allow OPTIONS requests (CORS preflight) to pass through
@@ -19,14 +18,13 @@ module.exports = function authenticateJWT(req, res, next) {
   const authHeader = req.headers.authorization;
   if (authHeader) {
     const token = authHeader.split(' ')[1];
-    jwt.verify(token, getJwtSecret(), (err, user) => {
-      if (err) {
-        console.log(`❌ JWT verification failed for ${req.method} ${req.path}:`, err.message);
-        return res.sendStatus(403);
-      }
-      req.user = user;
-      next();
-    });
+    try {
+      req.user = verifySignInToken(token);
+    } catch (err) {
+      console.log(`❌ JWT verification failed for ${req.method} ${req.path}:`, err.message);
+      return res.sendStatus(403);
+    }
+    next();
   } else {
     console.log(`❌ Missing authorization header for ${req.method} ${req.path}`);
     res.sendStatus(401);

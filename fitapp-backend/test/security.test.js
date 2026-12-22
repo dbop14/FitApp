@@ -53,6 +53,17 @@ test('a token signed with another secret is refused', async () => {
   assert.equal((await call('GET', '/api/test-env', { Authorization: `Bearer ${forged}` })).status, 403);
 });
 
+test('the token in a Google Health connect link does not work as a sign-in', async () => {
+  const { buildAuthUrl } = require('../utils/googleHealthAuth');
+  const state = new URL(buildAuthUrl('admin-google-id')).searchParams.get('state');
+  const auth = { Authorization: `Bearer ${state}` };
+  assert.equal((await call('GET', '/api/test-env', auth)).status, 403);
+  assert.equal((await call('POST', '/api/auth/token', auth, { googleId: 'admin-google-id' })).status, 401);
+  const events = await call('GET', `/api/realtime/events/admin-google-id?token=${state}`);
+  await events.body.cancel();
+  assert.equal(events.status, 401);
+});
+
 test('refresh-google-fit-token needs a JWT for the same user', async () => {
   assert.equal((await call('GET', '/api/auth/refresh-google-fit-token/victim')).status, 401);
   const other = await call('GET', '/api/auth/refresh-google-fit-token/victim', { Authorization: `Bearer ${sign('attacker')}` });

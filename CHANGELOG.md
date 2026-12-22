@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - Challenges are private: every challenge, leaderboard and chat route checks who is signed in, and
   only Participants can see a Challenge. Joining needs the Challenge Code. Public challenges are gone.
+- The token in a Google Health connect link no longer works as a sign-in.
+
+### Fixed
+- The app checks for new chat messages every 10 seconds again, not over 100 times a second.
 
 ### Changed
 - New app shell: bottom tab bar on phones, icon rail on tablets, full sidebar on desktop
