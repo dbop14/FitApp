@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useContext } from 'react'
 import { UserContext } from '../context/UserContext'
-import { fetchWithAuth, getApiUrl } from '../utils/apiService'
+import { fetchWithAuth, getApiUrl, authHeaders } from '../utils/apiService'
 
 /**
  * Hook to fetch leaderboard data for a challenge with caching
@@ -21,7 +21,8 @@ export const useLeaderboard = (challengeId) => {
       
       // First, update participant data
       await fetch(`${apiUrl}/api/update-participant/${challengeId}/${user.sub}`, {
-        method: 'POST'
+        method: 'POST',
+        headers: authHeaders()
       }).catch(() => {}) // Ignore errors on update
       
       // Then fetch leaderboard

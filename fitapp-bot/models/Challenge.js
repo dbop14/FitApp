@@ -8,7 +8,6 @@ const ChallengeSchema = new mongoose.Schema({
   botName: String,
   botAvatar: String,
   challengeCode: String,
-  isPublic: Boolean,
   participants: [String],
   creatorEmail: String,
   admin: String, // Admin/creator user ID (Google ID)

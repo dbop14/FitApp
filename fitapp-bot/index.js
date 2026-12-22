@@ -798,7 +798,8 @@ const backendBase = () => process.env.BACKEND_URL || process.env.BACKEND_API_URL
 // The backend recounts a v2 challenge with the engine and returns per-person
 // totals, today's points and each week's bonus.
 const fetchV2Leaderboard = async (challengeId) => {
-  const headers = process.env.BOT_PASSWORD ? { 'x-bot-secret': process.env.BOT_PASSWORD } : undefined;
+  const botSecret = process.env.BOT_SECRET || process.env.BOT_PASSWORD;
+  const headers = botSecret ? { 'x-bot-secret': botSecret } : undefined;
   const res = await fetch(`${backendBase()}/api/leaderboard/${challengeId}`, { headers });
   if (!res.ok) throw new Error(`leaderboard ${res.status}`);
   const rows = await res.json();
@@ -1534,7 +1535,7 @@ const syncAllUsersData = async () => {
   }
 
   try {
-    const botSecret = process.env.BOT_PASSWORD;
+    const botSecret = process.env.BOT_SECRET || process.env.BOT_PASSWORD;
     const backendBaseUrl = process.env.BACKEND_API_URL || 'http://fitapp-backend:3000';
     const users = await User.find({}).select('_id googleId').lean();
     console.log(`🔍 Found ${users.length} users to sync.`);

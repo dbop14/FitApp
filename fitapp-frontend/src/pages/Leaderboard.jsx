@@ -13,7 +13,7 @@ import Modal from '../components/ui/Modal'
 import EmptyState from '../components/ui/EmptyState'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import { API_BASE_URL } from '../utils/constants'
-import { getApiUrl, fetchWithAuth } from '../utils/apiService'
+import { getApiUrl, fetchWithAuth, authHeaders } from '../utils/apiService'
 
 /**
  * Leaderboard Component - Refactored to align with unified design system
@@ -55,7 +55,8 @@ const Leaderboard = () => {
       try {
         // Trigger a data refresh by updating participant data
         await fetch(`${API_BASE_URL}/api/update-participant/${activeChallenge._id}/${user.sub}`, {
-          method: 'POST'
+          method: 'POST',
+          headers: authHeaders()
         })
         console.log('✅ Triggered leaderboard data refresh')
       } catch (err) {
@@ -208,7 +209,7 @@ const Leaderboard = () => {
 
     try {
       // First, validate the challenge code
-      const response = await fetch(`${API_BASE_URL}/api/challenge/code/${challengeCode.trim()}`)
+      const response = await fetch(`${API_BASE_URL}/api/challenge/code/${encodeURIComponent(challengeCode.trim())}`, { headers: authHeaders() })
       
       if (!response.ok) {
         const errorText = await response.text()
@@ -251,18 +252,14 @@ const Leaderboard = () => {
 
     try {
       // Join the challenge using the leaderboard participants endpoint
-      const jwtToken = localStorage.getItem('fitapp_jwt_token')
       const participantResponse = await fetch(`${API_BASE_URL}/api/leaderboard/${validatedChallenge._id}/participants`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': jwtToken ? `Bearer ${jwtToken}` : ''
+          ...authHeaders()
         },
         body: JSON.stringify({
-          userId: user.sub,
-          email: user.email,
-          name: user.name,
-          picture: user.picture,
+          challengeCode: challengeCode.trim(),
           startingWeight: weight
         })
       })
@@ -270,8 +267,9 @@ const Leaderboard = () => {
       if (participantResponse.ok) {
         console.log('✅ Successfully joined challenge')
         
-        // Save challenge to context
-        saveChallenge(validatedChallenge)
+        // Save challenge to context (the join screen only had its name and dates)
+        const { challenge: joinedChallenge } = await participantResponse.json()
+        saveChallenge(joinedChallenge)
         
         // Small delay to ensure backend has processed the participant record
         await new Promise(resolve => setTimeout(resolve, 500))
@@ -300,7 +298,7 @@ const Leaderboard = () => {
           setStartingWeight('')
           setShowStartingWeightModal(false)
           setValidatedChallenge(null)
-          saveChallenge(validatedChallenge)
+          saveChallenge(error.challenge)
           // Navigate to challenge page
           setTimeout(() => {
             navigate('/challenges')

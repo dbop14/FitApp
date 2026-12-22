@@ -2,7 +2,7 @@
 // expectations to make a change pass: Classic must keep working exactly as is.
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { startApp } = require('./helpers');
+const { sign, startApp } = require('./helpers');
 const { connectTestDb, resetTestDb, disconnectTestDb, daysFromToday, ymd } = require('./db');
 const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
@@ -114,7 +114,7 @@ test('manual weigh-in: points = step points + rounded % of starting weight lost'
 
   const res = await fetch(`${app.base}/api/challenge/${challenge._id}/participant/user-a/weight`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sign('user-a')}` },
     body: JSON.stringify({ weight: 195 }), // 2.5% lost -> 3 points
   });
   assert.equal(res.status, 200);
@@ -128,7 +128,7 @@ test('manual weigh-in at the start of a challenge sets startingWeight and scores
   const { challenge, participant } = await seedClassic({ startingWeight: null, steps: [] });
   const res = await fetch(`${app.base}/api/challenge/${challenge._id}/participant/user-a/weight`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sign('user-a')}` },
     body: JSON.stringify({ weight: 210 }),
   });
   assert.equal(res.status, 200);

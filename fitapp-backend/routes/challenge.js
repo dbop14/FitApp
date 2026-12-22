@@ -1,9 +1,14 @@
 const { redactEmail } = require('../utils/redact');
 const express = require('express');
+// Mounted behind authenticateJWT and requireUser: req.user.googleId is the caller.
 const router = express.Router();
 const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
+const ChatMessage = require('../models/ChatMessage');
 const FitnessHistory = require('../models/FitnessHistory');
+const User = require('../models/User');
+const requireSelf = require('../middleware/requireSelf');
+const { requireParticipant, requireChallengeAdmin } = require('../middleware/challengeAccess');
 const sdk = require('matrix-js-sdk');
 const upload = require('../middleware/upload');
 
@@ -57,6 +62,15 @@ const initializeMatrixClient = async () => {
   }
 };
 
+const leaveMatrixRoom = async (roomId) => {
+  try {
+    const client = await initializeMatrixClient();
+    if (client) await client.leave(roomId);
+  } catch (err) {
+    console.error('Error leaving Matrix room:', err.message);
+  }
+};
+
 // Create a new challenge with chat room
 router.post('/', async (req, res) => {
   
@@ -66,16 +80,11 @@ router.post('/', async (req, res) => {
       startDate, 
       endDate, 
       stepGoal, 
-      isPublic, 
-      creatorEmail, 
       botName, 
       botAvatar, 
       challengeCode, 
       weighInDay,
       startingWeight,
-      userGoogleId, // Add this to identify the admin
-      picture, // Add profile picture
-      userName, // Add user's actual name
       photo, // Add challenge photo URL
       scoringMode,
     } = req.body;
@@ -94,16 +103,20 @@ router.post('/', async (req, res) => {
       }
     }
 
-    // Create challenge in database
+    const user = await User.findOne({ googleId: req.user.googleId });
+    if (!user) {
+      return res.status(401).json({ error: 'Sign in again' });
+    }
+
+    // The creator is the first Challenge Admin and the first Participant.
     const challenge = new Challenge({
       name,
       startDate,
       endDate,
       stepGoal,
-      isPublic,
-      creatorEmail,
-      admin: userGoogleId, // Set the admin to the creator's Google ID
-      participants: [creatorEmail],
+      creatorEmail: user.email,
+      admin: user.googleId,
+      participants: user.email ? [user.email] : [],
       challengeCode: challengeCode || Math.random().toString(36).substring(2, 8).toUpperCase(),
       botName: botName || 'Fitness Motivator',
       botAvatar: botAvatar || '', // the app shows a bot icon when no image URL is set
@@ -114,97 +127,20 @@ router.post('/', async (req, res) => {
 
     await challenge.save();
 
-    // Ensure user record exists and create participant record for the creator
     try {
-      const User = require('../models/User');
-      
-      // First, ensure the user record exists with profile picture
-      let user = await User.findOne({ googleId: userGoogleId });
-      if (!user) {
-        // Check if challenge starts in the future to determine default weight
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const challengeStart = challenge.startDate ? new Date(challenge.startDate) : null;
-        if (challengeStart) {
-          challengeStart.setHours(0, 0, 0, 0);
-        }
-        const isFutureChallenge = challengeStart && challengeStart > today;
-        
-        // For future challenges, don't set weight (will be set on first weigh-in day)
-        // For current/past challenges, use startingWeight or default to 154
-        const defaultUserWeight = isFutureChallenge && (startingWeight === null || startingWeight === undefined)
-          ? null
-          : (startingWeight || 154);
-        
-        // Create user record if it doesn't exist
-        user = new User({
-          googleId: userGoogleId,
-          name: userName || creatorEmail.split('@')[0], // Use actual name or email prefix as fallback
-          email: creatorEmail,
-          picture: picture || null, // Use provided picture
-          steps: 0,
-          weight: defaultUserWeight,
-          lastSync: new Date()
-        });
-        await user.save();
-        console.log(`✅ Created user record for challenge creator: ${redactEmail(creatorEmail)} with name: ${user.name}`);
-      } else {
-        // Update existing user record with latest info
-        user.name = userName || user.name; // Update name if provided
-        user.email = creatorEmail;
-        if (picture) {
-          user.picture = picture; // Update picture if provided
-        }
-        await user.save();
-        console.log(`✅ Updated existing user record for challenge creator: ${redactEmail(creatorEmail)} with name: ${user.name}`);
-      }
-      
-      // Check if participant already exists to prevent duplicates
-      const existingParticipant = await ChallengeParticipant.findOne({
+      await ChallengeParticipant.create({
         challengeId: challenge._id.toString(),
-        userId: userGoogleId
+        userId: user.googleId,
+        startingWeight: null, // set at the first weigh-in
+        lastWeight: parseFloat(startingWeight) || user.weight || null, // for display until then
+        points: 0,
+        lastStepDate: null,
+        lastStepCount: 0
       });
-      
-      if (!existingParticipant) {
-        // Check if challenge starts in the future
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const challengeStart = challenge.startDate ? new Date(challenge.startDate) : null;
-        if (challengeStart) {
-          challengeStart.setHours(0, 0, 0, 0);
-        }
-        const isFutureChallenge = challengeStart && challengeStart > today;
-        
-        // For ALL challenges, startingWeight should be null until confirmed on first weigh-in day
-        // Only set lastWeight if we have a value (for display purposes), but startingWeight stays null
-        const validStartingWeight = null; // Always null until confirmed on first weigh-in day
-        
-        // Get lastWeight from provided startingWeight or user's current weight, or null
-        let validLastWeight = null;
-        if (startingWeight && !isNaN(parseFloat(startingWeight))) {
-          validLastWeight = parseFloat(startingWeight);
-        } else if (user && user.weight) {
-          validLastWeight = user.weight;
-        }
-        
-        // Create participant record for the creator
-        const participant = new ChallengeParticipant({
-          challengeId: challenge._id.toString(),
-          userId: userGoogleId,
-          startingWeight: validStartingWeight, // Always null until confirmed on first weigh-in day
-          lastWeight: validLastWeight, // Can be set for display, but startingWeight stays null
-          points: 0,
-          lastStepDate: null,
-          lastStepCount: 0
-        });
-        await participant.save();
-        console.log(`✅ Created participant record for challenge creator: ${redactEmail(creatorEmail)}${isFutureChallenge ? ' (future challenge, starting weight will be set on first weigh-in day)' : ''}`);
-      } else {
-        console.log(`⚠️ Participant record already exists for: ${redactEmail(creatorEmail)}`);
-      }
     } catch (participantError) {
-      console.error('Error creating participant record:', participantError);
-      // Continue without participant record if it fails
+      // Without a participant record nobody could open the challenge.
+      await Challenge.findByIdAndDelete(challenge._id);
+      throw participantError;
     }
 
     // Create Matrix chat room for the challenge
@@ -289,8 +225,8 @@ router.post('/', async (req, res) => {
   }
 });
 
-// Upload challenge photo
-router.post('/:challengeId/photo', (req, res, next) => {
+// Upload challenge photo (Challenge Admin only, checked before the file is stored)
+router.post('/:challengeId/photo', requireChallengeAdmin, (req, res, next) => {
   upload.single('photo')(req, res, (err) => {
     if (err) {
       // Handle multer errors
@@ -333,7 +269,7 @@ router.post('/:challengeId/photo', (req, res, next) => {
 });
 
 // Update challenge photo (for admin use)
-router.put('/:challengeId/photo', (req, res, next) => {
+router.put('/:challengeId/photo', requireChallengeAdmin, (req, res, next) => {
   upload.single('photo')(req, res, (err) => {
     if (err) {
       // Handle multer errors
@@ -376,7 +312,7 @@ router.put('/:challengeId/photo', (req, res, next) => {
 });
 
 // Delete challenge photo
-router.delete('/:challengeId/photo', async (req, res) => {
+router.delete('/:challengeId/photo', requireChallengeAdmin, async (req, res) => {
   try {
     const { challengeId } = req.params;
     
@@ -399,65 +335,17 @@ router.delete('/:challengeId/photo', async (req, res) => {
   }
 });
 
-// Join a challenge
-router.post('/join/:challengeId', async (req, res) => {
-  try {
-    const { challengeId } = req.params;
-    const { userEmail } = req.body;
-
-    const challenge = await Challenge.findById(challengeId);
-    if (!challenge) {
-      return res.status(404).json({ error: 'Challenge not found' });
-    }
-
-    if (challenge.participants.includes(userEmail)) {
-      return res.status(400).json({ error: 'Already participating in this challenge' });
-    }
-
-    challenge.participants.push(userEmail);
-    await challenge.save();
-
-    // Add user to Matrix room if it exists
-    if (challenge.matrixRoomId) {
-      try {
-        const client = await initializeMatrixClient();
-        if (client) {
-          await client.invite(challenge.matrixRoomId, `@${userEmail}:fitapp.local`);
-        }
-      } catch (matrixError) {
-        console.error('Failed to invite user to Matrix room:', matrixError);
-      }
-    }
-
-    res.json({ success: true, challenge });
-  } catch (error) {
-    console.error('Error joining challenge:', error);
-    res.status(500).json({ error: 'Failed to join challenge' });
-  }
-});
-
-// Get all challenges
-router.get('/', async (req, res) => {
-  try {
-    const challenges = await Challenge.find({ isPublic: true });
-    res.json(challenges);
-  } catch (error) {
-    console.error('Error fetching challenges:', error);
-    res.status(500).json({ error: 'Failed to fetch challenges' });
-  }
-});
-
-// Get challenge by code
+// Look up a challenge by its code, for the join screen. The caller is usually not a
+// Participant yet, so return only what that screen shows. Joining is
+// POST /api/leaderboard/:challengeId/participants, which checks the code again.
 router.get('/code/:code', async (req, res) => {
   try {
-    const { code } = req.params;
-    const challenge = await Challenge.findOne({ challengeCode: code });
-    
+    const challenge = await Challenge.findOne({ challengeCode: req.params.code })
+      .select('name startDate').lean();
     if (!challenge) {
       return res.status(404).json({ error: 'Challenge not found' });
     }
-
-    res.json(challenge);
+    res.json({ _id: challenge._id, name: challenge.name, startDate: challenge.startDate });
   } catch (error) {
     console.error('Error fetching challenge by code:', error);
     res.status(500).json({ error: 'Failed to fetch challenge' });
@@ -465,115 +353,31 @@ router.get('/code/:code', async (req, res) => {
 });
 
 // Get challenge by ID
-router.get('/:challengeId', async (req, res) => {
-  try {
-    const { challengeId } = req.params;
-    const challenge = await Challenge.findById(challengeId);
-    
-    if (!challenge) {
-      return res.status(404).json({ error: 'Challenge not found' });
-    }
-
-    res.json(challenge);
-  } catch (error) {
-    console.error('Error fetching challenge:', error);
-    res.status(500).json({ error: 'Failed to fetch challenge' });
-  }
+router.get('/:challengeId', requireParticipant, (req, res) => {
+  res.json(req.challenge);
 });
 
-// Get user's challenges
-router.get('/user/:userEmail', async (req, res) => {
-  try {
-    const { userEmail } = req.params;
-    const challenges = await Challenge.find({
-      participants: userEmail
-    });
-    
-    res.json(challenges);
-  } catch (error) {
-    console.error('Error fetching user challenges:', error);
-    res.status(500).json({ error: 'Failed to fetch user challenges' });
-  }
-});
+const EDITABLE_FIELDS = ['name', 'startDate', 'endDate', 'stepGoal', 'botName', 'botAvatar'];
 
-// Update challenge
-router.put('/:challengeId', async (req, res) => {
+// Update a challenge, or delete it with { _delete: true }
+router.put('/:challengeId', requireChallengeAdmin, async (req, res) => {
+  const { challenge } = req;
+  const challengeId = challenge._id.toString();
   try {
-    const { challengeId } = req.params;
-    const updateData = req.body;
-    const { _delete, userGoogleId, ...updateFields } = updateData;
-    
-    // Get the challenge to verify admin permissions
-    const challenge = await Challenge.findById(challengeId);
-    if (!challenge) {
-      return res.status(404).json({ error: 'Challenge not found' });
+    if (req.body._delete) {
+      const participants = await ChallengeParticipant.deleteMany({ challengeId });
+      const messages = await ChatMessage.deleteMany({ challengeId });
+      await Challenge.findByIdAndDelete(challengeId);
+      console.log(`🗑️ Deleted challenge "${challenge.name}" (${challengeId}): ${participants.deletedCount} participants, ${messages.deletedCount} messages`);
+      if (challenge.matrixRoomId) leaveMatrixRoom(challenge.matrixRoomId); // best effort, not awaited
+      return res.json({ message: 'Challenge deleted successfully', deleted: true });
     }
-    
-    // Verify admin permissions for any update
-    if (challenge.admin !== userGoogleId) {
-      return res.status(403).json({ error: 'Only the challenge admin can perform this action' });
+
+    for (const field of EDITABLE_FIELDS) {
+      if (req.body[field] !== undefined) challenge[field] = req.body[field];
     }
-    
-    if (_delete) {
-      // Admin is quitting - delete the challenge and all related data
-      console.log(`🗑️ Admin ${userGoogleId} is deleting challenge ${challengeId} (${challenge.name})`);
-      
-      try {
-        // First, get all participants to log who's being removed
-        const User = require('../models/User');
-        // Convert challengeId to string to match ChallengeParticipant schema
-        const challengeIdStr = String(challengeId);
-        const participants = await ChallengeParticipant.find({ challengeId: challengeIdStr });
-        console.log(`👥 Removing ${participants.length} participant(s) from challenge:`);
-        for (const participant of participants) {
-          const user = await User.findOne({ googleId: participant.userId });
-          const userName = user?.name || user?.email || participant.userId;
-          console.log(`  - ${userName} (${participant.points} points, ${participant.stepGoalPoints || 0} step points)`);
-        }
-        
-        // Delete all participants - challengeIdStr already set above
-        const deletedParticipants = await ChallengeParticipant.deleteMany({ challengeId: challengeIdStr });
-        console.log(`🗑️ Deleted ${deletedParticipants.deletedCount} participant record(s) for challenge ${challengeId}`);
-        
-        // Delete all chat messages
-        const ChatMessage = require('../models/ChatMessage');
-        const deletedMessages = await ChatMessage.deleteMany({ challengeId: challengeIdStr });
-        console.log(`🗑️ Deleted ${deletedMessages.deletedCount} chat message(s) for challenge ${challengeId}`);
-        
-        // Delete the Matrix room if it exists
-        if (challenge.matrixRoomId) {
-          try {
-            await matrixClient.leave(challenge.matrixRoomId);
-            console.log(`🗑️ Left Matrix room ${challenge.matrixRoomId}`);
-          } catch (matrixError) {
-            console.error('Error leaving Matrix room:', matrixError);
-          }
-        }
-        
-        // Delete the challenge
-        await Challenge.findByIdAndDelete(challengeId);
-        console.log(`🗑️ Deleted challenge "${challenge.name}" (${challengeId})`);
-        
-        return res.json({ 
-          deleted: true, 
-          message: `Challenge "${challenge.name}" and all associated data deleted successfully`,
-          participantsRemoved: participants.length,
-          messagesDeleted: deletedMessages.deletedCount
-        });
-      } catch (deleteError) {
-        console.error('Error deleting challenge data:', deleteError);
-        return res.status(500).json({ error: 'Failed to delete challenge data', details: deleteError.message });
-      }
-    }
-    
-    // Update the challenge
-    const updatedChallenge = await Challenge.findByIdAndUpdate(
-      challengeId,
-      updateFields,
-      { new: true }
-    );
-    
-    res.json(updatedChallenge);
+    await challenge.save();
+    res.json({ message: 'Challenge updated successfully', challenge });
   } catch (error) {
     console.error('Error updating challenge:', error);
     res.status(500).json({ error: 'Failed to update challenge' });
@@ -581,7 +385,7 @@ router.put('/:challengeId', async (req, res) => {
 });
 
 // Get participant data for a specific user in a specific challenge
-router.get('/:challengeId/participant/:userId', async (req, res) => {
+router.get('/:challengeId/participant/:userId', requireParticipant, async (req, res) => {
   try {
     const { challengeId, userId } = req.params;
     
@@ -602,7 +406,6 @@ router.get('/:challengeId/participant/:userId', async (req, res) => {
     }
     
     // Get the user details
-    const User = require('../models/User');
     const user = await User.findOne({ googleId: userId });
     
     // Check FitnessHistory for the most recent weight entry
@@ -679,7 +482,7 @@ router.get('/:challengeId/participant/:userId', async (req, res) => {
 });
 
 // Update participant weight
-router.put('/:challengeId/participant/:userId/weight', async (req, res) => {
+router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParticipant, async (req, res) => {
   try {
     const { challengeId, userId } = req.params;
     const { weight, date } = req.body; // Accept optional date parameter from frontend
@@ -830,7 +633,6 @@ router.put('/:challengeId/participant/:userId/weight', async (req, res) => {
     
 
     // Also update the user's weight in the User model
-    const User = require('../models/User');
     const user = await User.findOne({ googleId: userId });
     if (user) {
       user.weight = weightValue;
@@ -893,7 +695,6 @@ router.put('/:challengeId/participant/:userId/weight', async (req, res) => {
         }
         
         // Also save to MongoDB so it appears in the app chat
-        const ChatMessage = require('../models/ChatMessage');
         const chatMessage = new ChatMessage({
           challengeId: challengeId.toString(),
           sender: botName,
@@ -930,8 +731,9 @@ router.put('/:challengeId/participant/:userId/weight', async (req, res) => {
   }
 });
 
-// GET /api/challenge/:challengeId/participant/:userId/fitness-history - get fitness history for a participant
-router.get('/:challengeId/participant/:userId/fitness-history', async (req, res) => {
+// GET /api/challenge/:challengeId/participant/:userId/fitness-history - get your own fitness history
+// Own only: it reaches back before the challenge started.
+router.get('/:challengeId/participant/:userId/fitness-history', requireSelf, requireParticipant, async (req, res) => {
   try {
     const { challengeId, userId } = req.params;
     const { startDate, endDate, limit } = req.query;
@@ -946,7 +748,6 @@ router.get('/:challengeId/participant/:userId/fitness-history', async (req, res)
       return res.status(404).json({ error: 'Participant not found in this challenge' });
     }
     
-    const FitnessHistory = require('../models/FitnessHistory');
     const query = { userId: userId };
     
     // Add date range if provided
