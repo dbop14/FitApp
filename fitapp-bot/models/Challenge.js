@@ -9,8 +9,8 @@ const ChallengeSchema = new mongoose.Schema({
   botAvatar: String,
   challengeCode: String,
   participants: [String],
-  creatorEmail: String,
-  admin: String, // Admin/creator user ID (Google ID)
+  creatorEmail: String, // who created it; gives no rights unless `admin` is missing (old challenges)
+  admin: String, // Google ID of the current Challenge Admin
   weighInDay: String,
   matrixRoomId: String,
   photo: String, // Challenge profile photo URL
