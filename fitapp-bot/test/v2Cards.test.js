@@ -46,7 +46,7 @@ test('winner message uses total points and the v2 breakdown', () => {
     breakdown: { steps: 180.2, goalBonus: 30, effort: 21.2, strength: 8, weekly: 10, weightLoss: 2 },
   });
   assert.match(message, /winner of Winter v2 is Dana with 251\.4 total points/);
-  assert.match(message, /- Effort: 21\.2/);
+  assert.match(message, /- Effort Points: 21\.2/);
   assert.equal(cardData.totalPoints, 251.4);
   assert.equal(cardData.scoringMode, 'v2');
 });

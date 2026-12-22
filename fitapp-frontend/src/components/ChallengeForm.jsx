@@ -282,8 +282,8 @@ const ChallengeForm = ({ onCreate, onClose }) => {
           <legend className="label">Scoring</legend>
           <div className="grid grid-cols-1 gap-2">
             {[
-              { value: 'v2', title: 'Points v2', icon: 'sparkles', text: 'Points for steps, a daily goal bonus, workouts (Effort Points), strength sessions, a weekly consistency bonus and weight loss. Each member\'s data source is locked when they join.' },
-              { value: 'classic', title: 'Classic', icon: 'target', text: 'Points for each day you reach the step goal, plus weight-loss points at the end.' },
+              { value: 'v2', title: 'Points v2', icon: 'sparkles', text: 'Points for steps, a daily goal bonus, workouts (Effort Points), strength sessions, a weekly consistency bonus and weight loss. Each participant\'s data source is locked when they join.' },
+              { value: 'classic', title: 'Classic', icon: 'target', text: 'Points for each day you reach the step goal, plus weight-loss points, updated throughout the challenge.' },
             ].map((opt) => {
               const selected = scoringMode === opt.value
               return (

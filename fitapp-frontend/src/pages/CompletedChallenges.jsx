@@ -215,7 +215,7 @@ const CompletedChallenges = () => {
 
   return (
     <>
-      <PageHeader title="Completed challenges" subtitle="Past challenges and final results" back="/challenges" />
+      <PageHeader title="Completed challenges" subtitle="Final results" back="/challenges" />
 
       <div className="page">
         {completedChallenges.length === 0 ? (

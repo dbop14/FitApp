@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - New Challenges use Points v2 unless Classic is chosen
+- Wording matches the glossary: Participant, Challenge Admin, Effort (the raw number) and Effort Points
 - New app shell: bottom tab bar on phones, icon rail on tablets, full sidebar on desktop
 - Sticky blue-gradient page headers; gradients used as accents (headers, steps hero, chat cards)
 - Card-based layouts redesigned for phone, tablet and desktop (multi-column grids on larger screens)
