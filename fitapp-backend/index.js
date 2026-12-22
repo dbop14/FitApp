@@ -1880,7 +1880,8 @@ app.get('/api/user-challenges/:googleId', authenticateJWT, requireSelf, async (r
           
           // Only set startingWeight if challenge has started AND first weigh-in day has passed
           // Otherwise, it will be set when user confirms weight on first weigh-in day
-          const startingWeightToSet = (challengeHasStarted && firstWeighInDayHasPassed && mostRecentWeight?.weight) 
+          // Points v2: always null here; the recount sets it from the first Weigh-in
+          const startingWeightToSet = (challenge.scoringMode !== 'v2' && challengeHasStarted && firstWeighInDayHasPassed && mostRecentWeight?.weight) 
             ? mostRecentWeight.weight 
             : null;
           
@@ -2707,7 +2708,7 @@ app.post('/api/admin/fix-stuck-user', authenticateJWT, requireAdmin, async (req,
         const newParticipant = new ChallengeParticipant({
           challengeId: challenge._id,
           userId: user.googleId,
-          startingWeight: user.weight || 0,
+          startingWeight: challenge.scoringMode === 'v2' ? null : user.weight || 0, // v2: set from the first Weigh-in
           lastWeight: user.weight || 0,
           lastStepDate: user.lastSync || new Date(),
           lastStepCount: user.steps || 0,
@@ -3405,6 +3406,11 @@ app.post('/api/admin/update-starting-weight', authenticateJWT, requireAdmin, asy
     
     if (!participant) {
       return res.status(404).json({ error: 'Participant not found in this challenge' });
+    }
+    
+    const challenge = await Challenge.findById(challengeId).select('scoringMode').lean();
+    if (challenge?.scoringMode === 'v2') {
+      return res.status(400).json({ error: 'In Points v2, Starting Weight comes only from the first Weigh-in. Correct that weight instead.' });
     }
     
     const oldStartingWeight = participant.startingWeight;

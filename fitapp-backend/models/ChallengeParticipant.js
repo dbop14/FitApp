@@ -24,6 +24,7 @@ const ChallengeParticipantSchema = new mongoose.Schema({
   weeklyPoints: { type: Number },
   totalPoints: { type: Number },
   v2ScoredAt: { type: Date },
+  startingWeightDate: { type: String }, // 'YYYY-MM-DD' of the Weigh-in that set startingWeight
   // Data source locked for the life of a v2 challenge (set on join).
   lockedSource: { type: String },
   finalWeight: { type: Number } // the weight behind the Official Result; lastWeight keeps following new readings
@@ -50,7 +51,8 @@ ChallengeParticipantSchema.pre('save', function (next) {
 // any other save keeps the rest of its changes but leaves these fields alone.
 const SCORE_FIELDS = [
   'points', 'stepGoalPoints', 'weightLossPoints', 'stepGoalDaysAchieved', 'stepPoints', 'goalBonusPoints',
-  'effortPoints', 'strengthPoints', 'weeklyPoints', 'totalPoints', 'startingWeight', 'finalWeight',
+  'effortPoints', 'strengthPoints', 'weeklyPoints', 'totalPoints', 'startingWeight',
+  'startingWeightDate', 'finalWeight',
 ];
 ChallengeParticipantSchema.post('init', function (doc) {
   doc.$locals.loadedScore = Object.fromEntries(SCORE_FIELDS.map((f) => [f, doc[f]]));

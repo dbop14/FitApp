@@ -11,6 +11,7 @@ const Challenge = require('../../models/Challenge');
 const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const FitnessHistory = require('../../models/FitnessHistory');
 const { scoreParticipant, scoreFields, ymdToLocalDate } = require('./recountV2');
+const { applyStartingWeight } = require('./startingWeight');
 const { toYmd, addDays, challengeDay, officialAt, isPastOfficialAt } = require('./officialResult');
 
 const DEFAULT_STEP_GOAL = 10000;
@@ -43,6 +44,8 @@ async function finalClassicFields(challenge, participant) {
 }
 
 async function finalV2Fields(challenge, participant) {
+  // A first Weigh-in may have arrived since the last recount.
+  await applyStartingWeight(challenge, participant, { asOf: officialAt(challenge) });
   const result = await scoreParticipant(challenge, participant, officialAt(challenge));
   return { ...scoreFields(result), finalWeight: result.weight.latestWeight ?? participant.lastWeight };
 }

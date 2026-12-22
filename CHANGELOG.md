@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only Participants can see a Challenge. Joining needs the Challenge Code. Public challenges are gone.
 
 ### Changed
+- Points v2: Starting Weight comes only from a Participant's first Weigh-in. A weight from another
+  day is still saved, and the app says that it won't count. Classic is unchanged.
 - Scores freeze at the Official Result: when a Classic challenge ends, and 48 hours later for Points v2.
   After a challenge's last day its dates can't change either.
 - A challenge's rules are fixed once it starts: the step goal, start date, weigh-in day and scoring mode

@@ -104,7 +104,7 @@ test('an unknown or malformed challenge ID is a 404', async () => {
 
 test('looking a challenge up by code returns only what the join screen needs', async () => {
   const { json } = await call('mallory', 'GET', `/api/challenge/code/${CODE}`);
-  assert.deepEqual(json, { _id: id, name: 'Private', startDate: c.startDate });
+  assert.deepEqual(json, { _id: id, name: 'Private', startDate: c.startDate, weighInDay: 'monday', scoringMode: 'classic' });
 });
 
 test('joining needs the right code and always joins the signed-in User', async () => {

@@ -15,6 +15,11 @@ function weekdayName(ymd) {
   ];
 }
 
+// Is this calendar day a Weigh-in Day of the challenge? (Any day, if it has none set.)
+function isOnWeighInDay(challenge, ymd) {
+  return !challenge.weighInDay || weekdayName(ymd) === String(challenge.weighInDay).toLowerCase();
+}
+
 // Local-midnight Date for a 'YYYY-MM-DD' (matches FitnessHistory.normalizeDate).
 function ymdToLocalDate(ymd) {
   const [y, m, d] = ymd.split('-').map(Number);
@@ -41,7 +46,6 @@ function buildConfig(challenge, participant, asOf) {
 function historyToEngineInput(history, challenge) {
   const days = [];
   const weighIns = [];
-  const weighInDay = challenge.weighInDay ? String(challenge.weighInDay).toLowerCase() : null;
   for (const h of history) {
     const date = toYmd(h.date); // stored as local midnight
     // A weight-only manual row has steps defaulted to 0; that is "no step data", not zero.
@@ -53,7 +57,7 @@ function historyToEngineInput(history, challenge) {
       strengthSessions: h.strengthSessions || 0,
       finalized: Boolean(h.finalized),
     });
-    if (h.weight > 0 && (!weighInDay || weekdayName(date) === weighInDay)) {
+    if (h.weight > 0 && isOnWeighInDay(challenge, date)) {
       weighIns.push({ date, weight: h.weight });
     }
   }
@@ -85,6 +89,7 @@ const scoreFields = (r) => ({
 
 // Score and store one participant. Returns the engine result.
 async function recountV2Participant(challenge, participant, asOf = new Date()) {
+  await require('./startingWeight').applyStartingWeight(challenge, participant, { asOf });
   const result = await scoreParticipant(challenge, participant, asOf);
   const fields = scoreFields(result);
   // Participants who joined before source locking existed get locked now.
@@ -93,7 +98,8 @@ async function recountV2Participant(challenge, participant, asOf = new Date()) {
     const user = await User.findOne({ googleId: participant.userId }).select('dataSource oauthType').lean();
     if (user) fields.lockedSource = require('../health/sourceLock').sourceToLock(user);
   }
-  const changed = Object.entries(fields).some(([k, v]) => participant[k] !== v);
+  const changed = participant.isModified(['startingWeight', 'startingWeightDate'])
+    || Object.entries(fields).some(([k, v]) => participant[k] !== v);
   if (changed) {
     participant.$locals.v2EngineWrite = true;
     participant.set({ ...fields, v2ScoredAt: asOf });
@@ -153,4 +159,6 @@ module.exports = {
   finalizeV2Days,
   historyToEngineInput,
   toYmd,
+  ymdToLocalDate,
+  isOnWeighInDay,
 };
