@@ -567,7 +567,9 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
             {hasStarted && (
               <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-ink-muted">
                 <Icon name="lock" className="mt-0.5 h-4 w-4 shrink-0" />
-                This challenge has started, so its rules are fixed. The end date can only move later.
+                {isFixed('endDate')
+                  ? 'This challenge is over, so its rules and dates are fixed.'
+                  : 'This challenge has started, so its rules are fixed. The end date can only move later.'}
               </p>
             )}
 

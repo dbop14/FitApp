@@ -12,6 +12,7 @@ const { requireParticipant, requireChallengeAdmin } = require('../middleware/cha
 const sdk = require('matrix-js-sdk');
 const upload = require('../middleware/upload');
 const { checkEdit, fixedFields } = require('../services/challengeRules');
+const deleteChallenge = require('../services/deleteChallenge');
 const { sourceToLock } = require('../services/health/sourceLock');
 
 // Matrix client for creating rooms - will be authenticated on first use
@@ -124,6 +125,7 @@ router.post('/', async (req, res) => {
       botAvatar: botAvatar || '', // the app shows a bot icon when no image URL is set
       scoringMode: scoringMode === 'v2' ? 'v2' : 'classic',
       weighInDay: weighInDay || 'monday',
+      autoFreeze: true,
       photo: photo || null // Add challenge photo
     });
 
@@ -383,10 +385,8 @@ router.put('/:challengeId', requireChallengeAdmin, async (req, res) => {
   const challengeId = challenge._id.toString();
   try {
     if (req.body._delete) {
-      const participants = await ChallengeParticipant.deleteMany({ challengeId });
-      const messages = await ChatMessage.deleteMany({ challengeId });
-      await Challenge.findByIdAndDelete(challengeId);
-      console.log(`🗑️ Deleted challenge "${challenge.name}" (${challengeId}): ${participants.deletedCount} participants, ${messages.deletedCount} messages`);
+      const deleted = await deleteChallenge(challengeId);
+      console.log(`🗑️ Deleted challenge "${challenge.name}" (${challengeId}): ${deleted.participants} participants, ${deleted.messages} messages`);
       if (challenge.matrixRoomId) leaveMatrixRoom(challenge.matrixRoomId); // best effort, not awaited
       return res.json({ message: 'Challenge deleted successfully', deleted: true });
     }
