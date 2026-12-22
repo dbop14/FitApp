@@ -6,9 +6,11 @@ const ghFixtures = require('./fixtures/google-health');
 const User = require('../models/User');
 const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
+const SourceLock = require('../models/SourceLock');
 const FitnessHistory = require('../models/FitnessHistory');
 const sourceLock = require('../services/health/sourceLock');
 const v2Jobs = require('../services/scoring/v2Jobs');
+const { freezeDueResults } = require('../services/scoring/freezeResult');
 const { recountV2Challenge } = require('../services/scoring/recountV2');
 
 let app;
@@ -140,6 +142,140 @@ test('disconnecting the locked source needs confirmation and then stays on it, d
 
   const ds = await (await fetch(`${app.base}/api/user/datasource?googleId=u1`, { headers: auth('u1') })).json();
   assert.equal(ds.sourceLocks[0].lockedSource, 'google-health');
+});
+
+// --- until the result is official --------------------------------------------------
+
+test('the lock lasts until 48 hours after the last day, also across clock changes', async () => {
+  await User.create({ googleId: 'u1', name: 'A', dataSource: 'google-health', oauthType: 'google' });
+  const c = await challenge('v2', { name: 'Late data' });
+  await join(c, 'u1');
+  const locked = async (endDate, instant) => {
+    await Challenge.updateOne({ _id: c._id }, { endDate });
+    return !(await sourceLock.checkSwitch('u1', 'whoop', new Date(instant))).ok;
+  };
+  // Eastern time. An ordinary week, then the ends of daylight time and of standard time.
+  for (const [endDate, lastLocked, official] of [
+    ['2026-06-10', '2026-06-13T03:59:59Z', '2026-06-13T04:00:00Z'],
+    ['2026-10-31', '2026-11-03T04:59:59Z', '2026-11-03T05:00:00Z'],
+    ['2027-03-13', '2027-03-16T03:59:59Z', '2027-03-16T04:00:00Z'],
+    ['2026-06-10T23:59', '2026-06-13T03:59:59Z', '2026-06-13T04:00:00Z'],
+  ]) {
+    assert.equal(await locked(endDate, lastLocked), true, `${endDate}: still locked`);
+    assert.equal(await locked(endDate, official), false, `${endDate}: official`);
+  }
+  await Challenge.updateOne({ _id: c._id }, { endDate: '2026-06-10' });
+  assert.match((await sourceLock.checkSwitch('u1', 'whoop', new Date('2026-06-12T12:00:00Z'))).message, /until the result of "Late data" is official/);
+});
+
+// --- leaving and rejoining ----------------------------------------------------------
+
+const leave = (c, userId) => fetch(`${app.base}/api/leaderboard/${c._id}/participants/${userId}`, { method: 'DELETE', headers: auth(userId) });
+const rejoin = (c, userId) => fetch(`${app.base}/api/leaderboard/${c._id}/participants`, { method: 'POST', headers: auth(userId), body: JSON.stringify({ challengeCode: 'CODE' }) });
+const switchTo = (userId, dataSource) => fetch(`${app.base}/api/user/datasource`, { method: 'PUT', headers: auth(userId), body: JSON.stringify({ googleId: userId, dataSource }) });
+async function joinedChallenge(user, mode = 'v2') {
+  await User.create({ googleId: 'u1', name: 'A', email: 'u1@example.com', googleHealthRefreshToken: 'r', whoopRefreshToken: 'w', oauthType: 'google', ...user });
+  const c = await challenge(mode);
+  await Challenge.updateOne({ _id: c._id }, { challengeCode: 'CODE' });
+  assert.equal((await rejoin(c, 'u1')).status, 201);
+  return c;
+}
+const lockOf = async () => (await ChallengeParticipant.findOne({ userId: 'u1' })).lockedSource;
+
+test('leaving keeps the lock, so switching source and rejoining does not work', async () => {
+  const c = await joinedChallenge({ dataSource: 'google-health' });
+  assert.equal((await leave(c, 'u1')).status, 200);
+  assert.equal((await switchTo('u1', 'whoop')).status, 409);
+  await User.updateOne({ googleId: 'u1' }, { dataSource: 'whoop' }); // even if the source changed some other way
+  assert.equal((await rejoin(c, 'u1')).status, 201);
+  assert.equal(await lockOf(), 'google-health');
+  assert.equal((await sourceLock.getActiveLocks('u1')).length, 1);
+});
+
+test('someone who left has a lock but is no longer a Participant', async () => {
+  const c = await joinedChallenge({ dataSource: 'google-health' });
+  await User.create({ googleId: 'u2', name: 'B', dataSource: 'google-health' });
+  await join(c, 'u2');
+  await leave(c, 'u1');
+  assert.equal(await SourceLock.countDocuments({ userId: 'u1', lockedSource: 'google-health' }), 1);
+
+  const get = (path, as) => fetch(app.base + path, { headers: auth(as) });
+  assert.equal((await get(`/api/challenge/${c._id}`, 'u1')).status, 403);
+  assert.equal((await get(`/api/leaderboard/${c._id}`, 'u1')).status, 403);
+  assert.deepEqual(await (await get('/api/user-challenges/u1', 'u1')).json(), []);
+  assert.deepEqual((await (await get(`/api/leaderboard/${c._id}`, 'u2')).json()).map((r) => r.userId), ['u2']);
+  assert.deepEqual((await recountV2Challenge(await Challenge.findById(c._id))).map((r) => r.participant.userId), ['u2']);
+  assert.equal(await ChallengeParticipant.countDocuments({ userId: 'u1' }), 0);
+});
+
+test('the one-time move is used once, however often they leave and rejoin', async () => {
+  const c = await joinedChallenge({ dataSource: 'google-fit' });
+  await leave(c, 'u1');
+  assert.equal((await switchTo('u1', 'google-health')).status, 200, 'the move works while away');
+  await rejoin(c, 'u1');
+  assert.equal(await lockOf(), 'google-health');
+  assert.equal((await switchTo('u1', 'whoop')).status, 409);
+  await leave(c, 'u1');
+  await rejoin(c, 'u1');
+  assert.equal(await lockOf(), 'google-health');
+  assert.equal((await switchTo('u1', 'whoop')).status, 409);
+});
+
+test('a move made after rejoining replaces the kept lock', async () => {
+  const c = await joinedChallenge({ dataSource: 'none' });
+  await leave(c, 'u1');
+  await rejoin(c, 'u1');
+  assert.equal(await lockOf(), 'none');
+  assert.equal((await switchTo('u1', 'whoop')).status, 200);
+  assert.equal(await lockOf(), 'whoop');
+  await leave(c, 'u1');
+  assert.equal((await switchTo('u1', 'google-health')).status, 409);
+  await rejoin(c, 'u1');
+  assert.equal(await lockOf(), 'whoop');
+});
+
+test('deleting the Challenge removes kept locks; Classic never keeps one', async () => {
+  const c = await joinedChallenge({ dataSource: 'google-health' });
+  await leave(c, 'u1');
+  const res = await fetch(`${app.base}/api/challenge/${c._id}`, { method: 'PUT', headers: auth('admin'), body: JSON.stringify({ _delete: true }) });
+  assert.equal(res.status, 200);
+  assert.equal(await SourceLock.countDocuments({}), 0);
+  assert.equal((await switchTo('u1', 'whoop')).status, 200);
+
+  await User.deleteMany({});
+  await leave(await joinedChallenge({ dataSource: 'google-health' }, 'classic'), 'u1');
+  assert.equal(await SourceLock.countDocuments({}), 0);
+});
+
+test('switching the Scoring Mode before the start drops kept locks', async () => {
+  const c = await joinedChallenge({ dataSource: 'google-health' });
+  await Challenge.updateOne({ _id: c._id }, { startDate: ymd(daysFromToday(3)) });
+  const setMode = (scoringMode) => fetch(`${app.base}/api/challenge/${c._id}`, { method: 'PUT', headers: auth('admin'), body: JSON.stringify({ scoringMode }) });
+  await leave(c, 'u1');
+  assert.equal(await SourceLock.countDocuments({}), 1);
+  assert.equal((await setMode('classic')).status, 200);
+  assert.equal(await SourceLock.countDocuments({}), 0);
+  assert.equal((await switchTo('u1', 'whoop')).status, 200, 'no lock in Classic');
+  assert.equal((await setMode('v2')).status, 200);
+  await rejoin(c, 'u1');
+  assert.equal(await lockOf(), 'whoop', 'not the source from before the switch');
+});
+
+test('someone who left is not in the freeze, the standings or the Winners', async () => {
+  const c = await joinedChallenge({ dataSource: 'google-health' });
+  await User.create({ googleId: 'u2', name: 'B', dataSource: 'google-health' });
+  await join(c, 'u2');
+  await FitnessHistory.create({ userId: 'u1', date: daysFromToday(-5), steps: 12000, source: 'google-health' });
+  await FitnessHistory.create({ userId: 'u2', date: daysFromToday(-5), steps: 5000, source: 'google-health' });
+  await leave(c, 'u1');
+  await Challenge.updateOne({ _id: c._id }, { endDate: ymd(daysFromToday(-3)), autoFreeze: true });
+  await freezeDueResults();
+  const s = await (await fetch(`${app.base}/api/leaderboard/${c._id}/standings`, { headers: auth('u2') })).json();
+  assert.equal(s.official, true);
+  assert.deepEqual(s.standings.map((r) => [r.userId, r.points]), [['u2', 5]]);
+  assert.deepEqual(s.winners, ['u2']);
+  assert.equal(await ChallengeParticipant.countDocuments({ userId: 'u1' }), 0);
+  assert.equal((await switchTo('u1', 'whoop')).status, 200, 'the kept lock ended with the result');
 });
 
 // --- jobs ------------------------------------------------------------------------

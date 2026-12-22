@@ -5,20 +5,19 @@ const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const FitnessHistory = require('../../models/FitnessHistory');
 const SCORING_V2 = require('../../config/scoringV2');
 const { scoreChallengeV2, dayNumber, fromDayNumber } = require('./scoreChallengeV2');
+const { toYmd, scoresAreClosed } = require('./officialResult');
 
 const APP_TIMEZONE = () => process.env.APP_TIMEZONE || 'America/New_York';
-
-// FitnessHistory.date is local midnight; read it as a calendar day in APP_TIMEZONE.
-function toYmd(date) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: APP_TIMEZONE(), year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date(date));
-}
 
 function weekdayName(ymd) {
   return ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][
     new Date(dayNumber(ymd) * 86400000).getUTCDay()
   ];
+}
+
+// Is this calendar day a Weigh-in Day of the challenge? (Any day, if it has none set.)
+function isOnWeighInDay(challenge, ymd) {
+  return !challenge.weighInDay || weekdayName(ymd) === String(challenge.weighInDay).toLowerCase();
 }
 
 // Local-midnight Date for a 'YYYY-MM-DD' (matches FitnessHistory.normalizeDate).
@@ -47,9 +46,8 @@ function buildConfig(challenge, participant, asOf) {
 function historyToEngineInput(history, challenge) {
   const days = [];
   const weighIns = [];
-  const weighInDay = challenge.weighInDay ? String(challenge.weighInDay).toLowerCase() : null;
   for (const h of history) {
-    const date = toYmd(h.date);
+    const date = toYmd(h.date); // stored as local midnight
     // A weight-only manual row has steps defaulted to 0; that is "no step data", not zero.
     const weightOnly = h.source === 'manual' && !h.steps && !h.effortPoints && !h.strengthSessions;
     days.push({
@@ -59,7 +57,7 @@ function historyToEngineInput(history, challenge) {
       strengthSessions: h.strengthSessions || 0,
       finalized: Boolean(h.finalized),
     });
-    if (h.weight > 0 && (!weighInDay || weekdayName(date) === weighInDay)) {
+    if (h.weight > 0 && isOnWeighInDay(challenge, date)) {
       weighIns.push({ date, weight: h.weight });
     }
   }
@@ -77,7 +75,7 @@ async function scoreParticipant(challenge, participant, asOf = new Date()) {
   return scoreChallengeV2(days, weighIns, config);
 }
 
-const FIELD_MAP = (r) => ({
+const scoreFields = (r) => ({
   scoringMode: 'v2',
   stepPoints: r.categories.steps,
   goalBonusPoints: r.categories.goalBonus,
@@ -91,15 +89,17 @@ const FIELD_MAP = (r) => ({
 
 // Score and store one participant. Returns the engine result.
 async function recountV2Participant(challenge, participant, asOf = new Date()) {
+  await require('./startingWeight').applyStartingWeight(challenge, participant, { asOf });
   const result = await scoreParticipant(challenge, participant, asOf);
-  const fields = FIELD_MAP(result);
+  const fields = scoreFields(result);
   // Participants who joined before source locking existed get locked now.
   if (!participant.lockedSource) {
     const User = require('../../models/User');
     const user = await User.findOne({ googleId: participant.userId }).select('dataSource oauthType').lean();
     if (user) fields.lockedSource = require('../health/sourceLock').sourceToLock(user);
   }
-  const changed = Object.entries(fields).some(([k, v]) => participant[k] !== v);
+  const changed = participant.isModified(['startingWeight', 'startingWeightDate'])
+    || Object.entries(fields).some(([k, v]) => participant[k] !== v);
   if (changed) {
     participant.$locals.v2EngineWrite = true;
     participant.set({ ...fields, v2ScoredAt: asOf });
@@ -109,9 +109,10 @@ async function recountV2Participant(challenge, participant, asOf = new Date()) {
   return result;
 }
 
-// Score every participant of a v2 challenge. Returns [{ participant, result }].
+// Score every participant of a v2 challenge. Returns [{ participant, result }], or
+// nothing once the result is due: from then on only freezeResult.js scores it.
 async function recountV2Challenge(challenge, { asOf = new Date() } = {}) {
-  if (!isV2(challenge)) return [];
+  if (!isV2(challenge) || scoresAreClosed(challenge, asOf)) return [];
   const participants = await ChallengeParticipant.find({ challengeId: challenge._id.toString() });
   const out = [];
   for (const participant of participants) {
@@ -151,9 +152,13 @@ async function finalizeV2Days(challenges, { asOf = new Date() } = {}) {
 module.exports = {
   isV2,
   scoreParticipant,
+  scoreFields,
+  ymdToLocalDate,
   recountV2Participant,
   recountV2Challenge,
   finalizeV2Days,
   historyToEngineInput,
   toYmd,
+  ymdToLocalDate,
+  isOnWeighInDay,
 };

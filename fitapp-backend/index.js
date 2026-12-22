@@ -150,8 +150,10 @@ const recalculateStepPoints = async () => {
       console.error('❌ Error finalizing v2 days:', err.message);
     }
 
+    await freezeDueResults();
+
     for (const challenge of challenges) {
-      if (!shouldRecalculateChallenge(challenge, today)) {
+      if (!shouldRecalculateChallenge(challenge, today) || scoresAreClosed(challenge)) {
         continue;
       }
       if (challenge.scoringMode === 'v2') {
@@ -247,6 +249,8 @@ function isChallengeEnded(challenge) {
 const { ensureValidGoogleTokens } = require('./utils/googleAuth');
 const backfillStepHistoryAndPoints = require('./scripts/backfillStepHistoryAndPoints');
 const { recountV2Challenge, finalizeV2Days } = require('./services/scoring/recountV2');
+const { freezeDueResults } = require('./services/scoring/freezeResult');
+const { scoresAreClosed } = require('./services/scoring/officialResult');
 
 // Connect to MongoDB
 // Add replicaSet parameter if not already present (for replica set mode)
@@ -320,7 +324,13 @@ if (IS_MAIN) cron.schedule('0 0 * * *', async () => {
 
 console.log('⏰ Daily step reset cron job scheduled (runs at midnight)');
 
+// Catch up on results that became official while the backend was down.
+if (IS_MAIN) mongoose.connection.once('connected', () => {
+  freezeDueResults().catch((err) => console.error('❌ Error freezing results at startup:', err.message));
+});
+
 // Recalculate step points hourly to keep totals consistent with history
+// and freeze the scores of challenges whose result has become official
 if (IS_MAIN) cron.schedule('5 * * * *', async () => {
   await recalculateStepPoints();
 }, {
@@ -1870,7 +1880,8 @@ app.get('/api/user-challenges/:googleId', authenticateJWT, requireSelf, async (r
           
           // Only set startingWeight if challenge has started AND first weigh-in day has passed
           // Otherwise, it will be set when user confirms weight on first weigh-in day
-          const startingWeightToSet = (challengeHasStarted && firstWeighInDayHasPassed && mostRecentWeight?.weight) 
+          // Points v2: always null here; the recount sets it from the first Weigh-in
+          const startingWeightToSet = (challenge.scoringMode !== 'v2' && challengeHasStarted && firstWeighInDayHasPassed && mostRecentWeight?.weight) 
             ? mostRecentWeight.weight 
             : null;
           
@@ -2697,7 +2708,7 @@ app.post('/api/admin/fix-stuck-user', authenticateJWT, requireAdmin, async (req,
         const newParticipant = new ChallengeParticipant({
           challengeId: challenge._id,
           userId: user.googleId,
-          startingWeight: user.weight || 0,
+          startingWeight: challenge.scoringMode === 'v2' ? null : user.weight || 0, // v2: set from the first Weigh-in
           lastWeight: user.weight || 0,
           lastStepDate: user.lastSync || new Date(),
           lastStepCount: user.steps || 0,
@@ -3164,6 +3175,9 @@ app.delete('/api/admin/delete-all-challenges', authenticateJWT, requireAdmin, as
     const deletedParticipants = await ChallengeParticipant.deleteMany({});
     console.log(`🗑️ Deleted ${deletedParticipants.deletedCount} participant record(s)`);
     
+    // Delete the Source Locks of people who had left
+    await require('./models/SourceLock').deleteMany({});
+    
     // Delete all chat messages
     const ChatMessage = require('./models/ChatMessage');
     const deletedMessages = await ChatMessage.deleteMany({});
@@ -3395,6 +3409,11 @@ app.post('/api/admin/update-starting-weight', authenticateJWT, requireAdmin, asy
     
     if (!participant) {
       return res.status(404).json({ error: 'Participant not found in this challenge' });
+    }
+    
+    const challenge = await Challenge.findById(challengeId).select('scoringMode').lean();
+    if (challenge?.scoringMode === 'v2') {
+      return res.status(400).json({ error: 'In Points v2, Starting Weight comes only from the first Weigh-in. Correct that weight instead.' });
     }
     
     const oldStartingWeight = participant.startingWeight;

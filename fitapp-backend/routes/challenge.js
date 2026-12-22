@@ -5,12 +5,18 @@ const router = express.Router();
 const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
 const ChatMessage = require('../models/ChatMessage');
+const SourceLock = require('../models/SourceLock');
 const FitnessHistory = require('../models/FitnessHistory');
 const User = require('../models/User');
 const requireSelf = require('../middleware/requireSelf');
 const { requireParticipant, requireChallengeAdmin } = require('../middleware/challengeAccess');
 const sdk = require('matrix-js-sdk');
 const upload = require('../middleware/upload');
+const { isV2, toYmd } = require('../services/scoring/recountV2');
+const { applyStartingWeight, whyNotCounted } = require('../services/scoring/startingWeight');
+const { checkEdit, fixedFields } = require('../services/challengeRules');
+const deleteChallenge = require('../services/deleteChallenge');
+const { sourceToLock } = require('../services/health/sourceLock');
 
 // Matrix client for creating rooms - will be authenticated on first use
 let matrixClient = null;
@@ -122,6 +128,7 @@ router.post('/', async (req, res) => {
       botAvatar: botAvatar || '', // the app shows a bot icon when no image URL is set
       scoringMode: scoringMode === 'v2' ? 'v2' : 'classic',
       weighInDay: weighInDay || 'monday',
+      autoFreeze: true,
       photo: photo || null // Add challenge photo
     });
 
@@ -341,23 +348,44 @@ router.delete('/:challengeId/photo', requireChallengeAdmin, async (req, res) => 
 router.get('/code/:code', async (req, res) => {
   try {
     const challenge = await Challenge.findOne({ challengeCode: req.params.code })
-      .select('name startDate').lean();
+      .select('name startDate weighInDay scoringMode').lean();
     if (!challenge) {
       return res.status(404).json({ error: 'Challenge not found' });
     }
-    res.json({ _id: challenge._id, name: challenge.name, startDate: challenge.startDate });
+    res.json({ _id: challenge._id, name: challenge.name, startDate: challenge.startDate, weighInDay: challenge.weighInDay, scoringMode: challenge.scoringMode });
   } catch (error) {
     console.error('Error fetching challenge by code:', error);
     res.status(500).json({ error: 'Failed to fetch challenge' });
   }
 });
 
-// Get challenge by ID
+// Get challenge by ID. fixedFields lists what its Challenge Admin can no longer change.
 router.get('/:challengeId', requireParticipant, (req, res) => {
-  res.json(req.challenge);
+  res.json({ ...req.challenge.toJSON(), fixedFields: fixedFields(req.challenge) });
 });
 
-const EDITABLE_FIELDS = ['name', 'startDate', 'endDate', 'stepGoal', 'botName', 'botAvatar'];
+// Participants carry their Challenge's Scoring Mode, and in Points v2 their Source
+// Lock. Only possible before the start, so there are no scores to keep.
+async function switchScoringMode(challenge) {
+  const challengeId = challenge._id.toString();
+  // Locks kept for people who left belong to the old mode: everyone's lock starts afresh.
+  await SourceLock.deleteMany({ challengeId });
+  const participants = await ChallengeParticipant.find({ challengeId }).select('userId').lean();
+  for (const { _id, userId } of participants) {
+    const update = { $set: { points: 0, stepGoalPoints: 0, weightLossPoints: 0, stepGoalDaysAchieved: 0 } };
+    // Each mode sets Starting Weight by its own rule once the Challenge starts.
+    update.$unset = { startingWeight: 1, startingWeightDate: 1 };
+    if (challenge.scoringMode === 'v2') {
+      const user = await User.findOne({ googleId: userId }).select('dataSource oauthType').lean();
+      update.$set.scoringMode = 'v2';
+      if (user) update.$set.lockedSource = sourceToLock(user);
+    } else {
+      for (const f of ['scoringMode', 'lockedSource', 'stepPoints', 'goalBonusPoints', 'effortPoints',
+        'strengthPoints', 'weeklyPoints', 'totalPoints', 'v2ScoredAt']) update.$unset[f] = 1;
+    }
+    await ChallengeParticipant.updateOne({ _id }, update);
+  }
+}
 
 // Update a challenge, or delete it with { _delete: true }
 router.put('/:challengeId', requireChallengeAdmin, async (req, res) => {
@@ -365,18 +393,18 @@ router.put('/:challengeId', requireChallengeAdmin, async (req, res) => {
   const challengeId = challenge._id.toString();
   try {
     if (req.body._delete) {
-      const participants = await ChallengeParticipant.deleteMany({ challengeId });
-      const messages = await ChatMessage.deleteMany({ challengeId });
-      await Challenge.findByIdAndDelete(challengeId);
-      console.log(`🗑️ Deleted challenge "${challenge.name}" (${challengeId}): ${participants.deletedCount} participants, ${messages.deletedCount} messages`);
+      const deleted = await deleteChallenge(challengeId);
+      console.log(`🗑️ Deleted challenge "${challenge.name}" (${challengeId}): ${deleted.participants} participants, ${deleted.messages} messages`);
       if (challenge.matrixRoomId) leaveMatrixRoom(challenge.matrixRoomId); // best effort, not awaited
       return res.json({ message: 'Challenge deleted successfully', deleted: true });
     }
 
-    for (const field of EDITABLE_FIELDS) {
-      if (req.body[field] !== undefined) challenge[field] = req.body[field];
-    }
+    const { changes, status, error } = checkEdit(challenge, req.body);
+    if (error) return res.status(status).json({ error });
+    challenge.set(changes);
+    const modeChanged = challenge.isModified('scoringMode');
     await challenge.save();
+    if (modeChanged) await switchScoringMode(challenge);
     res.json({ message: 'Challenge updated successfully', challenge });
   } catch (error) {
     console.error('Error updating challenge:', error);
@@ -529,6 +557,11 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
       today.setHours(0, 0, 0, 0);
     }
     
+    // Points v2 takes Starting Weight and points only from Weigh-ins, once the weight
+    // is in the history below. The Classic rules from here on accept any day.
+    const v2 = isV2(challenge);
+    const notCounted = v2 ? whyNotCounted(challenge, toYmd(today)) : null;
+
     // If startingWeight is null and this is the first weigh-in day, set it as startingWeight
     // Check if today is the first weigh-in day for this challenge
     const startDate = challenge.startDate ? new Date(challenge.startDate) : null;
@@ -581,7 +614,7 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
     
     // If this is the first weigh-in day, set/update startingWeight
     // This allows updating startingWeight if it was incorrectly set earlier
-    if (isFirstWeighInDay) {
+    if (isFirstWeighInDay && !v2) {
       const oldStartingWeight = participant.startingWeight;
       participant.startingWeight = weightValue;
       if (oldStartingWeight !== weightValue) {
@@ -606,7 +639,9 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
     };
     
     // Calculate weight loss points continuously throughout the challenge
-    if (participant.startingWeight) {
+    if (v2) {
+      // Scored by the recount.
+    } else if (participant.startingWeight) {
       const totalWeightLost = participant.startingWeight - weightValue;
       const totalPercentLost = Math.max(0, (totalWeightLost / participant.startingWeight) * 100);
       
@@ -674,11 +709,16 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
     );
     
 
+    if (v2) {
+      await applyStartingWeight(challenge, participant, { enteredYmd: toYmd(historyDate) });
+      await participant.save();
+    }
+
     console.log(`✅ Updated weight for participant ${userId} in challenge ${challengeId}: ${weightValue} lbs`);
 
     // Send bot notification to all users about the weigh-in
     try {
-      if (challenge.matrixRoomId) {
+      if (challenge.matrixRoomId && !notCounted) {
         // Create notification message (userName already retrieved above)
         const botName = challenge.botName || 'Fitness Motivator';
         const notificationMessage = `${userName} has weighed in`;
@@ -713,6 +753,8 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
 
     const responseData = {
       success: true,
+      // Points v2 only: why this weight won't count, for the app to show.
+      ...(notCounted ? { notCounted } : {}),
       participant: {
         userId: participant.userId,
         lastWeight: participant.lastWeight,
