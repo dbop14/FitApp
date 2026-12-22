@@ -24,7 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Bot: the start reminder gives the date of the first Weigh-in Day instead of asking for a Starting Weight
 - Points v2: the Data Source lock lasts until the result is official, 48 hours after the last day,
-  and stays in place if someone leaves and rejoins.
+  and stays in place if someone leaves and rejoins. The one-time move from Google Fit or Fitbit can now
+  go to WHOOP as well as Google Health, and past days that already have steps keep them.
 - Points v2: Starting Weight comes only from a Participant's first Weigh-in. A weight from another
   day is still saved, and the app says that it won't count. Classic is unchanged.
 - Scores freeze at the Official Result: when a Classic challenge ends, and 48 hours later for Points v2.
