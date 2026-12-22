@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shared Modal (bottom sheet on phones), Button, Card, Avatar, Switch and EmptyState components
 
 ### Added
+- A Challenge Admin can hand the role to another Participant, and can then leave the Challenge
 - Dark mode: follows the device setting, with a quick toggle in the header/sidebar and a
   Light / Dark / System choice under Settings > Appearance
 

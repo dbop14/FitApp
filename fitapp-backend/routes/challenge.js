@@ -1,5 +1,6 @@
 const { redactEmail } = require('../utils/redact');
 const express = require('express');
+const mongoose = require('mongoose');
 // Mounted behind authenticateJWT and requireUser: req.user.googleId is the caller.
 const router = express.Router();
 const Challenge = require('../models/Challenge');
@@ -381,6 +382,41 @@ router.put('/:challengeId', requireChallengeAdmin, async (req, res) => {
   } catch (error) {
     console.error('Error updating challenge:', error);
     res.status(500).json({ error: 'Failed to update challenge' });
+  }
+});
+
+// Hand the Challenge Admin role to another Participant: { userId }
+router.post('/:challengeId/transfer-admin', requireChallengeAdmin, async (req, res) => {
+  const { challenge } = req;
+  const { userId } = req.body;
+  if (typeof userId !== 'string' || !userId) {
+    return res.status(400).json({ error: 'Choose a Participant' });
+  }
+  if (userId === req.user.googleId) {
+    return res.status(400).json({ error: 'You are already the Challenge Admin' });
+  }
+
+  const refuse = (status, message) => { throw Object.assign(new Error(message), { status }); };
+  try {
+    // Leaving also writes to the Challenge, so a transfer and a leave at the same moment
+    // collide: MongoDB retries one, and it then sees the other's result.
+    let updated;
+    await mongoose.connection.transaction(async (session) => {
+      updated = await Challenge.findOneAndUpdate(
+        // Matches only while the role is still where requireChallengeAdmin found it.
+        { _id: challenge._id, admin: challenge.admin || { $in: [null, ''] } },
+        { $set: { admin: userId }, $inc: { __v: 1 } },
+        { new: true, session }
+      );
+      if (!updated) refuse(409, 'The Challenge Admin has just changed. Refresh and try again.');
+      const target = await ChallengeParticipant.exists({ challengeId: challenge._id.toString(), userId }).session(session);
+      if (!target) refuse(400, 'That person is not a Participant in this Challenge');
+    });
+    res.json({ message: 'Challenge Admin changed', challenge: updated });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    console.error('Error transferring the Challenge Admin role:', error);
+    res.status(500).json({ error: 'Failed to change the Challenge Admin' });
   }
 });
 
