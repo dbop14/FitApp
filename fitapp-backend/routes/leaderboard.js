@@ -11,7 +11,7 @@ const { GOAL_BONUS } = require('../config/scoringV2');
 const { freezeIfDue } = require('../services/scoring/freezeResult');
 const { officialAt, scoresAreClosed } = require('../services/scoring/officialResult');
 const requireSelf = require('../middleware/requireSelf');
-const { requireUser, requireParticipantOrBot } = require('../middleware/challengeAccess');
+const { requireUser, isChallengeAdmin, requireParticipantOrBot } = require('../middleware/challengeAccess');
 
 // GET leaderboard for a challenge (the bot reads it for Points v2 announcements)
 router.get('/:challengeId', requireParticipantOrBot, async (req, res) => {
@@ -392,79 +392,37 @@ router.post('/:challengeId/participants', requireUser, async (req, res) => {
 router.delete('/:challengeId/participants/:userId', requireSelf, async (req, res) => {
   const { challengeId, userId } = req.params;
 
-  console.log(`🚪 User ${userId} attempting to leave challenge ${challengeId}`);
+  if (!mongoose.isValidObjectId(challengeId)) {
+    return res.status(404).json({ error: 'Challenge not found' });
+  }
 
+  const refuse = (status, message) => { throw Object.assign(new Error(message), { status }); };
   try {
-    // Get the challenge to check if user is admin
-    const Challenge = require('../models/Challenge');
-    const challenge = await Challenge.findById(challengeId);
-    
-    if (!challenge) {
-      console.log(`❌ Challenge ${challengeId} not found`);
-      return res.status(404).json({ 
-        error: 'Challenge not found',
-        details: `No challenge exists with ID: ${challengeId}`
-      });
-    }
-
-    console.log(`✅ Found challenge: "${challenge.name}" (admin: ${challenge.admin})`);
-
-    // Check if user is the admin (admin cannot leave)
-    if (challenge.admin === userId) {
-      console.log(`❌ Admin ${userId} cannot leave challenge - must delete instead`);
-      return res.status(403).json({ 
-        error: 'Challenge admin cannot leave the challenge. Please transfer admin rights or delete the challenge instead.' 
-      });
-    }
-
-    // Find the participant record
-    const participant = await ChallengeParticipant.findOne({ challengeId, userId });
-    
-    if (!participant) {
-      console.log(`❌ No participant record found for user ${userId} in challenge ${challengeId}`);
-      
-      // Check if user exists in challenge participants array (data inconsistency)
-      const user = await User.findOne({ googleId: userId });
-      const userEmail = user?.email;
-      
-      if (userEmail && challenge.participants.includes(userEmail)) {
-        console.log(`🔧 Found user in participants array but no ChallengeParticipant record - cleaning up`);
-        challenge.participants = challenge.participants.filter(email => email !== userEmail);
-        await challenge.save();
-        console.log(`✅ Removed ${redactEmail(userEmail)} from challenge participants array`);
-        
-        return res.json({ 
-          message: 'User removed from challenge (cleaned up inconsistent data)',
-          userName: user?.name,
-          userEmail: userEmail
-        });
-      }
-      
-      return res.status(404).json({ 
-        error: 'Participant not found in this challenge',
-        details: `User ${userId} is not a participant in challenge ${challengeId}`
-      });
-    }
-
-    // Get user info for the response
     const user = await User.findOne({ googleId: userId });
     const userName = user?.name || 'Unknown User';
     const userEmail = user?.email || '';
 
-    console.log(`👤 Removing participant: ${userName} (${redactEmail(userEmail)}) with ${participant.points} points`);
-
-    // Remove participant record
-    await ChallengeParticipant.findByIdAndDelete(participant._id);
-    console.log(`✅ Deleted ChallengeParticipant record for ${userName}`);
-
-    // Update challenge participants array
-    if (challenge.participants.includes(userEmail)) {
-      challenge.participants = challenge.participants.filter(email => email !== userEmail);
-      await challenge.save();
-      console.log(`✅ Updated challenge participants array, removed: ${redactEmail(userEmail)}`);
-    } else {
-      console.log(`⚠️ User ${redactEmail(userEmail)} was not in challenge participants array`);
-    }
+    // One transaction that always writes to the Challenge, so it collides with a transfer
+    // of the Challenge Admin role to this User (routes/challenge.js) and the Challenge
+    // can't end up with an admin who has left.
+    let challenge;
+    await mongoose.connection.transaction(async (session) => {
+      challenge = await Challenge.findOneAndUpdate(
+        { _id: challengeId },
+        { $pull: { participants: userEmail }, $inc: { __v: 1 } },
+        { session } // returns the Challenge as it was, to see whether the email was listed
+      );
+      if (!challenge) refuse(404, 'Challenge not found');
+      if (await isChallengeAdmin(req.user, challenge)) {
+        refuse(403, 'You are the Challenge Admin. Make another Participant the Challenge Admin before you leave, or delete the Challenge.');
+      }
+      const removed = await ChallengeParticipant.findOneAndDelete({ challengeId, userId }, { session });
+      // Listed by email but without a participant record is old inconsistent data: clean it up.
+      if (!removed && !(userEmail && challenge.participants.includes(userEmail))) {
+        refuse(404, 'Participant not found in this challenge');
+      }
+    });
+    console.log(`🚪 ${redactEmail(userEmail)} left challenge ${challengeId}`);
 
     // Add leave message to chat (plain text, not a card)
     try {
@@ -497,6 +455,7 @@ router.delete('/:challengeId/participants/:userId', requireSelf, async (req, res
     });
 
   } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
     console.error('Error leaving challenge:', err);
     res.status(500).json({ error: 'Failed to leave challenge', details: err.message });
   }

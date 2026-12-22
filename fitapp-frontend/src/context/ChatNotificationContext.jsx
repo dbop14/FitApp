@@ -94,7 +94,7 @@ export const ChatNotificationProvider = ({ children }) => {
           case 'winnerCard':
             return 'Challenge winner announced!';
           case 'leaveCard':
-            return 'A member left the challenge';
+            return 'A participant left the challenge';
           default:
             // For bot messages with unknown type, use generic prompt
             return 'You have a new message in the chat';

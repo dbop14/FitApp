@@ -75,7 +75,7 @@ function v2WinnerMessage(challenge, row) {
     'Breakdown:',
     `- Steps: ${fmt(b.steps || 0)}`,
     `- Daily goal bonus: ${fmt(b.goalBonus || 0)}`,
-    `- Effort: ${fmt(b.effort || 0)}`,
+    `- Effort Points: ${fmt(b.effort || 0)}`,
     `- Strength: ${fmt(b.strength || 0)}`,
     `- Weekly bonus: ${fmt(b.weekly || 0)}`,
     `- Weight loss: ${fmt(b.weightLoss || 0)}`,

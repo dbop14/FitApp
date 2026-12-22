@@ -661,7 +661,7 @@ const Challenge = () => {
 
   return (
     <>
-      <PageHeader title="Challenges" subtitle="Your active and past challenges" actions={headerActions} />
+      <PageHeader title="Challenges" subtitle="Your active and completed challenges" actions={headerActions} />
 
       <div className="page space-y-6">
         {/* Auth status */}
@@ -807,7 +807,7 @@ const Challenge = () => {
                         <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2">
                           <Icon name="users" className="h-4 w-4 text-brand-ink" />
                           <div>
-                            <p className="text-[11px] text-ink-muted">Members</p>
+                            <p className="text-[11px] text-ink-muted">Participants</p>
                             <p className="text-sm font-bold text-ink">{participants.length}</p>
                           </div>
                         </div>
@@ -864,7 +864,7 @@ const Challenge = () => {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-ink">Completed challenges</span>
-              <span className="block text-sm text-ink-muted">Past challenges and final results</span>
+              <span className="block text-sm text-ink-muted">Final results</span>
             </span>
             <Icon name="chevron-right" className="h-5 w-5 text-ink-subtle" />
           </button>
@@ -904,7 +904,7 @@ const Challenge = () => {
           </>
         }
       >
-        <p className="mb-4 text-sm text-ink-muted">Enter the challenge code from your friend or the challenge creator.</p>
+        <p className="mb-4 text-sm text-ink-muted">Enter the challenge code from your friend or the Challenge Admin.</p>
         <label className="label" htmlFor="challenge-join-code">
           Challenge code
         </label>

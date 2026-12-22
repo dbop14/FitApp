@@ -11,7 +11,7 @@ const formatPoints = (n) => {
 const V2_CATEGORIES = [
   { key: 'steps', label: 'Steps', icon: 'steps' },
   { key: 'goalBonus', label: 'Daily goal bonus', icon: 'target' },
-  { key: 'effort', label: 'Effort', icon: 'flame' },
+  { key: 'effort', label: 'Effort Points', icon: 'flame' },
   { key: 'strength', label: 'Strength', icon: 'dumbbell' },
   { key: 'weekly', label: 'Weekly bonus', icon: 'calendar-check' },
   { key: 'weightLoss', label: 'Weight loss', icon: 'trending-down' },
@@ -129,7 +129,7 @@ const LeaderboardList = ({ participants, currentUserId, onCardTap }) => {
                   <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-ink-muted">
                     {isV2 && participant.breakdown && (
                       <span>
-                        Steps {formatPoints(participant.breakdown.steps)} · Effort {formatPoints(participant.breakdown.effort)} · Bonus{' '}
+                        Steps {formatPoints(participant.breakdown.steps)} · Effort Points {formatPoints(participant.breakdown.effort)} · Bonus{' '}
                         {formatPoints((participant.breakdown.goalBonus || 0) + (participant.breakdown.weekly || 0))}
                       </span>
                     )}

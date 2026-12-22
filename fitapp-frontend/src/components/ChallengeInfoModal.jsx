@@ -1,8 +1,12 @@
 import { useState, useContext, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { UserContext } from '../context/UserContext'
+import { useChallenge } from '../context/ChallengeContext'
+import { useLeaderboard } from '../hooks/useLeaderboard'
 import { getApiUrl, authHeaders } from '../utils/apiService'
 import { compressImage } from '../utils/imageCompression'
+import { isChallengeAdmin } from '../utils/challengeAdmin'
 import Modal from './ui/Modal'
 import Icon from './ui/Icon'
 
@@ -53,7 +57,15 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
   const [photoPreview, setPhotoPreview] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
 
-  const isAdmin = challenge?.admin === user?.sub || challenge?.creatorEmail === user?.email
+  const isAdmin = isChallengeAdmin(challenge, user)
+
+  const { saveChallenge } = useChallenge()
+  const queryClient = useQueryClient()
+  const { data: people = [] } = useLeaderboard(isOpen ? challenge?._id : undefined)
+  const peopleCount = people.length || challenge?.participants?.length || 0
+  const otherParticipants = people.filter((p) => p.userId !== user?.sub)
+  const [newAdminId, setNewAdminId] = useState('')
+  const [isTransferring, setIsTransferring] = useState(false)
 
   // Update editData when challenge changes
   useEffect(() => {
@@ -337,6 +349,32 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
         alert('Failed to delete challenge. Please try again.')
         setIsQuitting(false)
       }
+    }
+  }
+
+  const handleTransferAdmin = async () => {
+    const newAdmin = otherParticipants.find((p) => p.userId === newAdminId)
+    if (!newAdmin) return
+    if (!window.confirm(`Make ${newAdmin.name} the Challenge Admin? You will no longer be able to edit or delete this challenge, and only ${newAdmin.name} can hand the role back.`)) return
+
+    setIsTransferring(true)
+    try {
+      const response = await fetch(`${getApiUrl()}/api/challenge/${challenge._id}/transfer-admin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ userId: newAdmin.userId })
+      })
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.error || 'Please try again.')
+
+      setNewAdminId('')
+      saveChallenge(result.challenge) // the dialog stays open and now offers "Leave challenge"
+      queryClient.invalidateQueries({ queryKey: ['challenges'] })
+      alert(`${newAdmin.name} is now the Challenge Admin.`)
+    } catch (err) {
+      alert(`Could not change the Challenge Admin: ${err.message}`)
+    } finally {
+      setIsTransferring(false)
     }
   }
 
@@ -630,11 +668,11 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
                 {weighIn}
               </Fact>
               <Fact icon="users" label="Participants" className="sm:col-span-2">
-                {(challenge?.participants?.length || 0) + 1} people
+                {peopleCount} {peopleCount === 1 ? 'person' : 'people'}
                 <p className="mt-0.5 break-words text-sm font-normal text-ink-muted">
-                  {challenge?.creatorEmail && `${challenge.creatorEmail} (Creator)`}
-                  {challenge?.participants?.length > 0 && challenge?.creatorEmail && ', '}
-                  {challenge?.participants?.join(', ')}
+                  {people
+                    .map((p) => (isChallengeAdmin(challenge, { sub: p.userId, email: p.email }) ? `${p.name} (Challenge Admin)` : p.name))
+                    .join(', ')}
                 </p>
               </Fact>
             </div>
@@ -643,7 +681,7 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
               <div className="border-t border-line pt-4">
                 <h3 className="section-title mb-3 flex items-center gap-2">
                   <Icon name="crown" className="h-4 w-4" />
-                  Admin controls
+                  Challenge Admin controls
                 </h3>
                 <div className="grid gap-2 sm:grid-cols-2">
                   <button onClick={handleEdit} className="btn btn-secondary">
@@ -655,6 +693,42 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
                     Delete
                   </button>
                 </div>
+              </div>
+            )}
+
+            {isAdmin && !isQuitting && (
+              <div className="border-t border-line pt-4">
+                <label className="label" htmlFor="challenge-new-admin">
+                  Make someone else Challenge Admin
+                </label>
+                {otherParticipants.length > 0 ? (
+                  <>
+                    <div className="flex gap-2">
+                      <select
+                        id="challenge-new-admin"
+                        value={newAdminId}
+                        onChange={(e) => setNewAdminId(e.target.value)}
+                        disabled={isTransferring}
+                        className="input min-w-0 flex-1"
+                      >
+                        <option value="">Choose a participant</option>
+                        {otherParticipants.map((p) => (
+                          <option key={p.userId} value={p.userId}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button onClick={handleTransferAdmin} disabled={!newAdminId || isTransferring} className="btn btn-secondary">
+                        {isTransferring ? 'Saving...' : 'Hand over'}
+                      </button>
+                    </div>
+                    <p className="mt-1 text-xs text-ink-muted">
+                      You stay in the challenge, and can leave it once someone else is Challenge Admin.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-sm text-ink-muted">Nobody else has joined yet.</p>
+                )}
               </div>
             )}
 

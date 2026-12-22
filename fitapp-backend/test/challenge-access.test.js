@@ -216,3 +216,81 @@ test('a device can only be subscribed to your own notifications', async () => {
   await call('bob', 'POST', '/api/push/unsubscribe', { userId: 'mallory', endpoint: body.subscription.endpoint });
   assert.equal(await PushSubscription.countDocuments({ userId: 'mallory' }), 1);
 });
+
+
+// Passing the Challenge Admin role on.
+const transfer = (who, userId) => call(who, 'POST', '/api/challenge/:id/transfer-admin', { userId });
+const leave = (who) => call(who, 'DELETE', `/api/leaderboard/:id/participants/${who}`);
+const adminNow = async () => (await Challenge.findById(id)).admin;
+
+test('only the Challenge Admin can pass the role on', async () => {
+  for (const [who, status] of [[null, 401], ['mallory', 403], ['bob', 403], [BOT, 403]]) {
+    const res = await call(who, 'POST', '/api/challenge/:id/transfer-admin', { userId: 'bob', userGoogleId: 'alice', admin: 'alice' });
+    assert.equal(res.status, status, `${String(who)}: ${res.text}`);
+  }
+  assert.equal(await adminNow(), 'alice');
+});
+
+test('the role only goes to another current Participant of the same Challenge', async () => {
+  const other = await Challenge.create({ name: 'Other', admin: 'mallory', challengeCode: 'OTHER' });
+  await ChallengeParticipant.create({ challengeId: other._id.toString(), userId: 'mallory' });
+  for (const userId of ['mallory', 'nobody', 'alice', '', undefined, { $ne: null }]) {
+    assert.equal((await transfer('alice', userId)).status, 400, JSON.stringify(userId));
+  }
+  assert.equal((await leave('bob')).status, 200);
+  assert.equal((await transfer('alice', 'bob')).status, 400);
+  assert.equal(await adminNow(), 'alice');
+});
+
+test('the Challenge Admin cannot leave until the role is passed on, and then loses its rights', async () => {
+  assert.equal((await leave('alice')).status, 403);
+  assert.ok(await ChallengeParticipant.exists({ challengeId: id, userId: 'alice' }));
+  assert.ok((await Challenge.findById(id)).participants.includes('alice@example.com'));
+
+  const res = await transfer('alice', 'bob');
+  assert.equal(res.status, 200);
+  assert.equal(res.json.challenge.admin, 'bob');
+
+  // alice created the Challenge, but that gives no rights any more.
+  assert.equal((await call('alice', 'PUT', '/api/challenge/:id', { name: 'Mine' })).status, 403);
+  assert.equal((await call('alice', 'PUT', '/api/challenge/:id', { _delete: true })).status, 403);
+  assert.equal((await transfer('alice', 'alice')).status, 403);
+  assert.equal((await leave('bob')).status, 403);
+  assert.equal((await leave('alice')).status, 200);
+  assert.deepEqual((await call('alice', 'GET', '/api/user-challenges/alice')).json, []);
+  assert.equal((await call('bob', 'PUT', '/api/challenge/:id', { name: 'Bobs' })).status, 200);
+});
+
+test('an old challenge with no admin stored can be handed over by its creator, who cannot leave first', async () => {
+  for (const missing of [{ $unset: { admin: 1 } }, { $set: { admin: null } }, { $set: { admin: '' } }]) {
+    await Challenge.updateOne({ _id: id }, missing);
+    assert.equal((await leave('alice')).status, 403);
+    assert.equal((await transfer('bob', 'bob')).status, 403);
+    assert.equal((await transfer('alice', 'bob')).status, 200);
+    assert.equal(await adminNow(), 'bob');
+    assert.equal((await call('alice', 'PUT', '/api/challenge/:id', { name: 'Mine' })).status, 403);
+  }
+});
+
+test('two transfers at once: one wins and the other is refused', async () => {
+  await ChallengeParticipant.create({ challengeId: id, userId: 'mallory' });
+  for (let i = 0; i < 10; i++) {
+    await Challenge.updateOne({ _id: id }, { admin: 'alice' });
+    const results = await Promise.all([transfer('alice', 'bob'), transfer('alice', 'mallory')]);
+    const statuses = results.map((r) => r.status);
+    assert.equal(statuses.filter((s) => s === 200).length, 1, String(statuses));
+    assert.ok([403, 409].includes(statuses.find((s) => s !== 200)), String(statuses));
+    assert.equal(await adminNow(), ['bob', 'mallory'][statuses.indexOf(200)]);
+  }
+});
+
+test('if the new Challenge Admin leaves at the same moment, the admin is still a Participant', async () => {
+  for (let i = 0; i < 25; i++) {
+    await Challenge.updateOne({ _id: id }, { admin: 'alice', participants: ['alice@example.com', 'bob@example.com'] });
+    await ChallengeParticipant.updateOne({ challengeId: id, userId: 'bob' }, {}, { upsert: true });
+    const [t, l] = await Promise.all([transfer('alice', 'bob'), leave('bob')]);
+    const outcome = `transfer ${t.status}, leave ${l.status}`;
+    assert.ok(['transfer 200, leave 403', 'transfer 400, leave 200'].includes(outcome), outcome);
+    assert.ok(await ChallengeParticipant.exists({ challengeId: id, userId: await adminNow() }), outcome);
+  }
+});

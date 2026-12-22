@@ -43,6 +43,7 @@ const NOT_PARTICIPANT = 'You are not a participant in this challenge';
 
 module.exports = {
   requireUser,
+  isChallengeAdmin,
   requireParticipant: guard(isParticipant, NOT_PARTICIPANT),
   requireParticipantOrBot: guard(async (user, challenge) => user.isBot || isParticipant(user, challenge), NOT_PARTICIPANT),
   requireChallengeAdmin: guard(isChallengeAdmin, 'Only the Challenge Admin can do this'),
