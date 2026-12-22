@@ -19,6 +19,8 @@ const ChallengeParticipant = require('./models/ChallengeParticipant');
 const User = require('./models/User');
 const ChatMessage = require('./models/ChatMessage'); // You'll need to create this model or import from backend
 const { planV2Cards, v2WinnerMessage } = require('./v2Cards');
+const { addDays, weekdayOf, dayOf, dayBounds, savedDay, isActiveOn, hasEndedBy } = require('./challengeDays');
+const { weighInReminder, startReminder } = require('./reminders');
 
 // MongoDB connection
 let mongoConnected = false;
@@ -59,23 +61,12 @@ const STEP_POINT_POLL_INTERVAL_MS = 10 * 60 * 1000;
 const SYNC_CONCURRENCY = Number.parseInt(process.env.SYNC_CONCURRENCY || '5', 10);
 const MATRIX_REGISTRATION_SHARED_SECRET = process.env.MATRIX_REGISTRATION_SHARED_SECRET;
 
-const getZonedDate = (date, timeZone = BOT_TIMEZONE) => new Date(date.toLocaleString('en-US', { timeZone }));
+const today = () => dayOf(new Date(), BOT_TIMEZONE);
 
-const getDateStringInTimeZone = (date, timeZone = BOT_TIMEZONE) => {
-  const zoned = getZonedDate(date, timeZone);
-  const year = zoned.getFullYear();
-  const month = String(zoned.getMonth() + 1).padStart(2, '0');
-  const day = String(zoned.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-const getDayBoundsInTimeZone = (date, timeZone = BOT_TIMEZONE) => {
-  const zoned = getZonedDate(date, timeZone);
-  const start = new Date(zoned.getFullYear(), zoned.getMonth(), zoned.getDate());
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return { start, end };
-};
+// Saved dates may carry a time, which MongoDB would compare as text, so Challenges
+// are picked out by day here instead of in the query.
+const findActiveChallenges = async (day, filter = {}) =>
+  (await Challenge.find(filter).lean()).filter((challenge) => isActiveOn(challenge, day));
 
 // Helper function to trigger push notifications via backend API
 const triggerPushNotifications = async (challengeId, sender, message, messageType = 'text', cardData = undefined, userId = undefined, userPicture = undefined) => {
@@ -340,8 +331,7 @@ const hasMessageBeenSentToday = async (challengeId, message, botName, messageTyp
   }
 
   try {
-    const now = new Date();
-    const { start: todayStart, end: todayEnd } = getDayBoundsInTimeZone(now);
+    const { start: todayStart, end: todayEnd } = dayBounds(today(), BOT_TIMEZONE);
 
     // Build query to find duplicate messages
     const query = {
@@ -587,8 +577,8 @@ const handleStepPointIncrease = async (participant, previousPoints, currentPoint
     // Use lastStepPointTimestamp to check if the point was actually earned today
     // This prevents sending cards for historical data that was synced later
     const lastStepPointTimestamp = participant.lastStepPointTimestamp ? new Date(participant.lastStepPointTimestamp) : null;
-    const todayStr = getDateStringInTimeZone(new Date());
-    const lastStepPointDateStr = lastStepPointTimestamp ? getDateStringInTimeZone(lastStepPointTimestamp) : null;
+    const todayStr = today();
+    const lastStepPointDateStr = lastStepPointTimestamp ? dayOf(lastStepPointTimestamp, BOT_TIMEZONE) : null;
 
     if (!lastStepPointDateStr || lastStepPointDateStr !== todayStr) {
       console.log(`   ⏭️ Skipping step point message - lastStepPointTimestamp=${lastStepPointDateStr || 'none'} (today=${todayStr}) - point was earned on a different day`);
@@ -606,11 +596,7 @@ const handleStepPointIncrease = async (participant, previousPoints, currentPoint
   }
   if (challenge && challenge.matrixRoomId && user) {
     // Only send if challenge is active
-    const now = new Date();
-    const startDate = new Date(challenge.startDate);
-    const endDate = new Date(challenge.endDate);
-
-    if (now >= startDate && now <= endDate) {
+    if (isActiveOn(challenge, todayStr)) {
       // Skip if winner already announced
       const challengeKey = challenge._id.toString();
       if (announcedWinners.has(challengeKey)) {
@@ -659,12 +645,7 @@ const checkStepPointChanges = async () => {
   }
 
   try {
-    const today = getDateStringInTimeZone(new Date());
-    const { start: todayStart, end: todayEnd } = getDayBoundsInTimeZone(new Date());
-    const activeChallenges = await Challenge.find({
-      startDate: { $lte: today },
-      endDate: { $gte: today }
-    }).select('_id').lean();
+    const activeChallenges = await findActiveChallenges(today());
     const activeChallengeIds = activeChallenges.map((challenge) => challenge._id.toString());
     const participants = activeChallengeIds.length > 0
       ? await ChallengeParticipant.find({ challengeId: { $in: activeChallengeIds } })
@@ -809,9 +790,8 @@ const fetchV2Leaderboard = async (challengeId) => {
 const checkV2Bonuses = async () => {
   if (!mongoConnected) return;
   try {
-    const today = getDateStringInTimeZone(new Date());
-    const challenges = await Challenge.find({ scoringMode: 'v2', startDate: { $lte: today }, endDate: { $gte: today } })
-      .select('_id name matrixRoomId botName stepGoal startDate endDate scoringMode').lean();
+    const todayYmd = today();
+    const challenges = await findActiveChallenges(todayYmd, { scoringMode: 'v2' });
     for (const challenge of challenges) {
       const challengeKey = challenge._id.toString();
       if (!challenge.matrixRoomId || announcedWinners.has(challengeKey)) continue;
@@ -823,7 +803,7 @@ const checkV2Bonuses = async () => {
         continue;
       }
       const botName = challenge.botName || 'Fitness Motivator';
-      for (const card of planV2Cards(challenge, rows, { todayYmd: today })) {
+      for (const card of planV2Cards(challenge, rows, { todayYmd })) {
         if (card.type === 'weeklyBonusCard') {
           // Once per person per week, across days and restarts.
           const sent = await ChatMessage.findOne({
@@ -840,21 +820,6 @@ const checkV2Bonuses = async () => {
   }
 };
 
-// Get day name from date
-const getDayName = (date) => {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: BOT_TIMEZONE,
-    weekday: 'long'
-  }).format(date).toLowerCase();
-};
-
-// Check if today is weigh-in day
-const isWeighInDay = (weighInDay) => {
-  if (!weighInDay) return false;
-  const today = getTodayDayName();
-  return today.toLowerCase() === weighInDay.toLowerCase();
-};
-
 // Send daily step progress update (plain text, not a card)
 const sendDailyStepUpdate = async () => {
   if (!mongoConnected) {
@@ -862,12 +827,7 @@ const sendDailyStepUpdate = async () => {
   }
 
   try {
-    const now = new Date();
-    const today = getDateStringInTimeZone(now);
-    const challenges = await Challenge.find({
-      startDate: { $lte: today },
-      endDate: { $gte: today }
-    }).select('_id name matrixRoomId botName').lean();
+    const challenges = await findActiveChallenges(today());
 
     for (const challenge of challenges) {
       console.log(`📊 Processing challenge ${challenge.name}: matrixRoomId=${!!challenge.matrixRoomId}`);
@@ -954,25 +914,15 @@ const sendWeighInReminder = async () => {
   }
 
   try {
-    const now = new Date();
-    const today = getDateStringInTimeZone(now);
-    const todayDayName = getDayName(now);
-    console.log(`⚖️ Checking weigh-in reminders for ${todayDayName} (${today})`);
-    
-    // Find challenges that are active (started and not ended)
-    // Use timezone-aware date for comparison
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const challenges = await Challenge.find({
-      startDate: { $lte: today },
-      endDate: { $gte: today }
-    });
-    console.log(`⚖️ Found ${challenges.length} active challenges`);
+    const todayStr = today();
+    const challenges = await findActiveChallenges(todayStr);
+    console.log(`⚖️ Found ${challenges.length} active challenges on ${todayStr}`);
 
     for (const challenge of challenges) {
-      console.log(`⚖️ Checking challenge ${challenge.name}: matrixRoomId=${!!challenge.matrixRoomId}, weighInDay=${challenge.weighInDay}, isWeighInDay=${isWeighInDay(challenge.weighInDay)}`);
-      if (!challenge.matrixRoomId || !isWeighInDay(challenge.weighInDay)) {
-        if (!challenge.matrixRoomId) console.log(`   ⏭️ Skipping - no matrixRoomId`);
-        if (!isWeighInDay(challenge.weighInDay)) console.log(`   ⏭️ Skipping - not weigh-in day (today is ${todayDayName}, weigh-in day is ${challenge.weighInDay})`);
+      const reminder = weighInReminder(challenge, todayStr);
+      if (!reminder) continue;
+      if (!challenge.matrixRoomId) {
+        console.log(`   ⏭️ Skipping ${challenge.name} - no matrixRoomId`);
         continue;
       }
 
@@ -980,37 +930,16 @@ const sendWeighInReminder = async () => {
       const challengeKey = challenge._id.toString();
       if (announcedWinners.has(challengeKey)) continue;
 
-      // Check if today is the first day of the challenge
-      const isFirstDay = challenge.startDate === today;
-
-      // For first weigh-in day, mention that this will be their starting weight
-      let message;
-      let cardTitle;
-      let cardSubtitle;
-      if (isFirstDay) {
-        message = `Today is the first weigh-in day! Please log your current weight - this will be your starting weight for the challenge.`;
-        cardTitle = 'First Weigh-In Day!';
-        cardSubtitle = 'Log your starting weight';
-      } else {
-        message = `Today is weigh-in day! Please log your current weight to track your progress.`;
-        cardTitle = 'Weigh-In Day!';
-        cardSubtitle = 'Log your current weight';
-      }
-      
       const botName = challenge.botName || 'Fitness Motivator';
       console.log(`⚖️ Sending weigh-in reminder to room ${challenge.matrixRoomId} for challenge ${challenge.name}`);
       // Send as card message
       await sendCardMessage(
         challenge.matrixRoomId,
-        message,
+        reminder.message,
         challenge._id,
         botName,
         'weighInReminderCard',
-        {
-          title: cardTitle,
-          subtitle: cardSubtitle,
-          challengeName: challenge.name
-        },
+        reminder.cardData,
         null, // No user picture for weigh-in reminders
         null  // No userId for bot messages
       );
@@ -1035,19 +964,12 @@ const checkWeightLossCelebrations = async () => {
   }
 
   try {
-    const now = new Date();
-    const zonedNow = getZonedDate(now);
-    const yesterday = new Date(zonedNow);
-    yesterday.setDate(yesterday.getDate() - 1);
-    const yesterdayDay = getDayName(yesterday);
-    const todayStr = getDateStringInTimeZone(now);
+    const todayStr = today();
+    const yesterdayDay = weekdayOf(addDays(todayStr, -1));
     console.log(`🎉 Checking weight loss celebrations - yesterday was ${yesterdayDay}, today is ${todayStr}`);
 
     // Check challenges that had weigh-in day yesterday
-    const challenges = await Challenge.find({
-      startDate: { $lte: todayStr },
-      endDate: { $gte: todayStr }
-    });
+    const challenges = await findActiveChallenges(todayStr);
     console.log(`🎉 Found ${challenges.length} active challenges`);
 
     for (const challenge of challenges) {
@@ -1139,14 +1061,11 @@ const announceChallengeWinner = async () => {
   }
 
   try {
-    const now = new Date();
-    const today = getDateStringInTimeZone(now);
-    console.log(`🏆 Checking for challenge winners - today is ${today}`);
+    const todayStr = today();
+    console.log(`🏆 Checking for challenge winners - today is ${todayStr}`);
 
-    // Find challenges that ended today or yesterday (in case we missed it)
-    const challenges = await Challenge.find({
-      endDate: { $lte: today }
-    });
+    // Every challenge whose last day is over (announcedWinners skips those already done)
+    const challenges = (await Challenge.find({}).lean()).filter((challenge) => hasEndedBy(challenge, todayStr));
     console.log(`🏆 Found ${challenges.length} challenges that have ended`);
 
     for (const challenge of challenges) {
@@ -1390,8 +1309,8 @@ const checkNewParticipants = async () => {
         const oneHour = 60 * 60 * 1000; // 1 hour window
         
         // Welcome if created recently (within 1 hour) OR if challenge started recently
-        const challengeStartDate = new Date(challenge.startDate);
-        const challengeStartedRecently = (now - challengeStartDate) <= (7 * 24 * 60 * 60 * 1000); // Within last 7 days
+        const startDay = savedDay(challenge.startDate);
+        const challengeStartedRecently = Boolean(startDay) && today() <= addDays(startDay, 7); // Within last 7 days, or not started
         
         if (timeDiff <= oneHour || challengeStartedRecently) {
           // Skip if winner already announced
@@ -1465,24 +1384,15 @@ const sendChallengeStartReminders = async () => {
   }
 
   try {
-    const now = new Date();
-    const today = getDateStringInTimeZone(now);
-    const zonedNow = getZonedDate(now);
-    const tomorrow = new Date(zonedNow);
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const tomorrowStr = getDateStringInTimeZone(tomorrow);
-    console.log(`📅 Checking challenge start reminders - today is ${today}, looking for challenges starting ${tomorrowStr}`);
-
-    // Find challenges starting tomorrow
-    const challenges = await Challenge.find({
-      startDate: tomorrowStr
-    });
-    console.log(`📅 Found ${challenges.length} challenges starting tomorrow`);
+    const todayStr = today();
+    const challenges = await Challenge.find({}).lean();
+    console.log(`📅 Checking challenge start reminders - today is ${todayStr}`);
 
     for (const challenge of challenges) {
-      console.log(`📅 Checking challenge ${challenge.name}: matrixRoomId=${!!challenge.matrixRoomId}, startDate=${challenge.startDate}`);
+      const reminder = startReminder(challenge, todayStr);
+      if (!reminder) continue;
       if (!challenge.matrixRoomId) {
-        console.log(`   ⏭️ Skipping - no matrixRoomId`);
+        console.log(`   ⏭️ Skipping ${challenge.name} - no matrixRoomId`);
         continue;
       }
 
@@ -1493,26 +1403,12 @@ const sendChallengeStartReminders = async () => {
         continue;
       }
 
-      const startDate = new Date(challenge.startDate);
-      const formattedDate = startDate.toLocaleDateString('en-US', { 
-        timeZone: BOT_TIMEZONE,
-        weekday: 'long', 
-        year: 'numeric', 
-        month: 'long', 
-        day: 'numeric' 
-      });
-
-      let message = `Reminder: The ${challenge.name} challenge starts tomorrow (${formattedDate})!`;
-      message += `\n\nPlease make sure to confirm your starting weight before the challenge begins.`;
-      const stepGoalFormatted = (challenge.stepGoal || 10000).toLocaleString();
-      message += `\n\nGet ready to crush your daily step goal of ${stepGoalFormatted} steps!`;
-
       const botName = challenge.botName || 'Fitness Motivator';
       console.log(`   📤 Sending challenge start reminder to room ${challenge.matrixRoomId}`);
       // Send as plain text message, not a card
       await sendMatrixMessage(
         challenge.matrixRoomId,
-        message,
+        reminder.message,
         challenge._id,
         botName,
         'startReminderCard'

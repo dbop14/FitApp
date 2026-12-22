@@ -15,7 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - The app checks for new chat messages every 10 seconds again, not over 100 times a second.
 
+### Fixed
+- Bot: weigh-in reminders are sent again, and "first weigh-in" wording appears on the first Weigh-in Day
+- Bot: Challenges saved with a start or end time get their start reminder and are covered from their
+  first day to the end of their last
+- Bot: goal bonus cards no longer repeat in the evening when the bot runs in UTC
+
 ### Changed
+- Bot: the start reminder gives the date of the first Weigh-in Day instead of asking for a Starting Weight
 - New app shell: bottom tab bar on phones, icon rail on tablets, full sidebar on desktop
 - Sticky blue-gradient page headers; gradients used as accents (headers, steps hero, chat cards)
 - Card-based layouts redesigned for phone, tablet and desktop (multi-column grids on larger screens)

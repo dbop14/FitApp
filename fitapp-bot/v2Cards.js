@@ -7,17 +7,13 @@
 //
 // Classic per-step-point cards are not sent for v2 challenges.
 
+const { addDays } = require('./challengeDays');
+
 // Weeks whose 7-day block ended more than this many days ago are not announced
 // (e.g. right after deploy, or a late sync completing an old week).
 const WEEKLY_ANNOUNCE_GRACE_DAYS = 1;
 
 const firstName = (name) => String(name || 'Someone').split(' ')[0];
-
-function addDays(ymd, n) {
-  const d = new Date(`${ymd}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
 
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
@@ -99,4 +95,4 @@ function v2WinnerMessage(challenge, row) {
   };
 }
 
-module.exports = { planV2Cards, v2WinnerMessage, addDays, WEEKLY_ANNOUNCE_GRACE_DAYS };
+module.exports = { planV2Cards, v2WinnerMessage, WEEKLY_ANNOUNCE_GRACE_DAYS };

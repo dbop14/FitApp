@@ -1,6 +1,8 @@
 # Automated Messages Sent by Fitness Bot
 
-The bot sends the following automated messages:
+The bot sends the following automated messages.
+
+Challenges run for whole days in `APP_TIMEZONE` (America/New_York by default), from the start of the first day to the end of the last. A time saved with a start or end date is ignored. The day rules are in `challengeDays.js`, and the reminders' wording is in `reminders.js`.
 
 ## 1. Step Point Change Messages
 - **Trigger**: Every 30 seconds (interval)
@@ -26,7 +28,8 @@ The bot sends the following automated messages:
 ## 4. Weigh-In Reminders
 - **Trigger**: Cron job at 8:00 AM daily
 - **Function**: `sendWeighInReminder()`
-- **Condition**: Today is the challenge's `weighInDay` AND challenge is active
+- **Condition**: Today is the challenge's `weighInDay` AND challenge is active, including its first and last day
+- **Wording**: "First weigh-in" on the first Weigh-in Day on or after the start date, and the regular reminder after that
 - **Message Type**: Card message (`weighInReminderCard`)
 - **Logs**: `⚖️ Checking for weigh-in reminders`, `⚖️ Sending weigh-in reminder`
 
@@ -40,14 +43,15 @@ The bot sends the following automated messages:
 ## 6. Challenge Winner Announcements
 - **Trigger**: Cron job at 10:00 AM daily
 - **Function**: `announceChallengeWinner()`
-- **Condition**: Challenge has ended (endDate <= today) AND winner not yet announced
+- **Condition**: Challenge has ended (its last day is before today) AND winner not yet announced
 - **Message Type**: Card message (`winnerCard`)
 - **Logs**: `🏆 Checking for challenge winners`, `📤 Sending winner announcement`
 
 ## 7. Challenge Start Reminders
 - **Trigger**: Cron job at 8:00 AM daily
 - **Function**: `sendChallengeStartReminders()`
-- **Condition**: Challenge starts tomorrow (startDate = tomorrow)
+- **Condition**: Challenge starts tomorrow
+- **Wording**: Gives the date of the first Weigh-in Day, if the challenge has one
 - **Message Type**: Plain text message
 - **Logs**: `📅 Checking for challenge start reminders`, `📤 Sending challenge start reminder`
 
