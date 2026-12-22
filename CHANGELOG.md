@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bot: goal bonus cards no longer repeat in the evening when the bot runs in UTC
 
 ### Changed
+- Bot: every Announcement appears in the app's chat even when Matrix is down or a Challenge has no Matrix
+  room, and is posted only once
+- Bot: the weight-loss card goes only to Participants whose Weigh-in the day before was below their
+  Starting Weight, and the welcome card only to people who joined in the last 24 hours
 - Bot: the Winner is announced once, at 10:00 after the result is official, in both scoring modes. Tied
   Winners share one card, and there is no Winner if the top score is 0. A failed announcement is tried
   again daily for up to 7 days
