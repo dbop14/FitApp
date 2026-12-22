@@ -88,20 +88,26 @@ test('only running or upcoming v2 challenges hold a lock', async () => {
 
 // --- switching -------------------------------------------------------------------
 
-test('locked users cannot switch source, except legacy sources moving to Google Health', async () => {
-  await User.create({ googleId: 'u1', name: 'A', dataSource: 'google-fit', googleHealthRefreshToken: 'r', whoopRefreshToken: 'w' });
-  await join(await challenge('v2'), 'u1');
+test('a legacy source may move once to either current source, and then stays there', async () => {
   const put = (dataSource) => fetch(`${app.base}/api/user/datasource`, { method: 'PUT', headers: auth('u1'), body: JSON.stringify({ googleId: 'u1', dataSource }) });
 
-  const toWhoop = await put('whoop');
-  assert.equal(toWhoop.status, 409);
-  const body = await toWhoop.json();
-  assert.equal(body.locked, true);
-  assert.match(body.error, /locked to Google Fit/);
+  for (const legacy of ['google-fit', 'fitbit']) {
+    for (const [to, other, label] of [['google-health', 'whoop', /locked to Google Health/], ['whoop', 'google-health', /locked to WHOOP/]]) {
+      await resetTestDb();
+      await User.create({ googleId: 'u1', name: 'A', dataSource: legacy, googleHealthRefreshToken: 'r', whoopRefreshToken: 'w' });
+      await join(await challenge('v2'), 'u1');
+      assert.equal((await put(to)).status, 200, `${legacy} may move to ${to}`);
+      assert.equal((await ChallengeParticipant.findOne({ userId: 'u1' })).lockedSource, to, 'lock moved');
 
-  assert.equal((await put('google-health')).status, 200, 'Google Fit may move to Google Health');
-  assert.equal((await ChallengeParticipant.findOne({ userId: 'u1' })).lockedSource, 'google-health', 'lock moved');
-  assert.equal((await put('google-fit')).status, 400, 'and cannot move back: Google Fit is no longer selectable');
+      const second = await put(other);
+      assert.equal(second.status, 409, `then not to ${other}`);
+      const body = await second.json();
+      assert.equal(body.locked, true);
+      assert.match(body.error, label);
+      assert.equal((await put(legacy)).status, 400, 'nor back: it is no longer selectable');
+      assert.equal((await User.findOne({ googleId: 'u1' })).dataSource, to);
+    }
+  }
 });
 
 test('PUT /datasource only changes the signed-in user', async () => {
@@ -219,6 +225,52 @@ test('the one-time move is used once, however often they leave and rejoin', asyn
   await rejoin(c, 'u1');
   assert.equal(await lockOf(), 'google-health');
   assert.equal((await switchTo('u1', 'whoop')).status, 409);
+});
+
+test('a move to WHOOP is also used once, with leaving and rejoining in between', async () => {
+  const c = await joinedChallenge({ dataSource: 'fitbit' });
+  await leave(c, 'u1');
+  await rejoin(c, 'u1');
+  assert.equal(await lockOf(), 'fitbit');
+  assert.equal((await switchTo('u1', 'whoop')).status, 200);
+  await leave(c, 'u1');
+  assert.equal((await switchTo('u1', 'google-health')).status, 409, 'while away');
+  await rejoin(c, 'u1');
+  assert.equal(await lockOf(), 'whoop');
+  assert.equal((await switchTo('u1', 'google-health')).status, 409, 'after rejoining');
+});
+
+test('the move applies to every Challenge at once, including one they left', async () => {
+  const a = await joinedChallenge({ dataSource: 'google-fit' });
+  const b = await challenge('v2', { name: 'B' });
+  const left = await challenge('v2', { name: 'Left' });
+  await join(b, 'u1');
+  await join(left, 'u1');
+  await leave(left, 'u1');
+  assert.equal((await switchTo('u1', 'whoop')).status, 200);
+  await join(await challenge('v2', { name: 'Joined later' }), 'u1');
+  const locks = await sourceLock.getActiveLocks('u1');
+  assert.deepEqual(locks.map((l) => l.lockedSource), ['whoop', 'whoop', 'whoop', 'whoop']);
+  assert.equal((await switchTo('u1', 'google-health')).status, 409);
+
+  // One Challenge that already moved holds the others to the same source.
+  await ChallengeParticipant.updateOne({ challengeId: a._id.toString() }, { lockedSource: 'google-health' });
+  await ChallengeParticipant.updateOne({ challengeId: b._id.toString() }, { lockedSource: 'google-fit' });
+  await ChallengeParticipant.deleteMany({ challengeId: { $nin: [a._id.toString(), b._id.toString()] } });
+  await SourceLock.deleteMany({});
+  assert.equal((await sourceLock.checkSwitch('u1', 'whoop')).ok, false);
+  assert.equal((await sourceLock.checkSwitch('u1', 'google-health')).ok, true);
+});
+
+test('the move locks past days that have steps, from the start of the Challenge', async () => {
+  const c = await joinedChallenge({ dataSource: 'google-fit' });
+  await Challenge.updateOne({ _id: c._id }, { startDate: ymd(daysFromToday(-7)) });
+  for (const [offset, steps, source] of [[-9, 7000, 'google-fit'], [-5, 0, 'google-fit'], [-3, 9000, 'manual'], [-1, 8000, 'google-fit'], [0, 3000, 'google-fit']]) {
+    await FitnessHistory.create({ userId: 'u1', date: daysFromToday(offset), steps, source });
+  }
+  assert.equal((await switchTo('u1', 'whoop')).status, 200);
+  const locked = await FitnessHistory.find({ userId: 'u1', finalized: true }).sort({ date: 1 });
+  assert.deepEqual(locked.map((r) => r.steps), [9000, 8000]);
 });
 
 test('a move made after rejoining replaces the kept lock', async () => {

@@ -4,18 +4,20 @@
 // to the SourceLock collection, and rejoining picks it up again.
 //
 // One exception: legacy sources that are shutting down (fitbit: gone since
-// 2026-10-30; google-fit: ends 2026) may move once to google-health, which
-// replaces both. The lock then moves with them.
+// 2026-10-30; google-fit: ends 2026), and people with no source yet, may move once
+// to google-health or whoop. The lock then moves with them, and the days already
+// scored keep the numbers they were scored on.
 
 const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const Challenge = require('../../models/Challenge');
+const FitnessHistory = require('../../models/FitnessHistory');
 const SourceLock = require('../../models/SourceLock');
-const { getHealthSourceName } = require('./index');
-const { isPastOfficialAt } = require('../scoring/officialResult');
+const { getHealthSourceName, todayYmd, ymdToLocalDate } = require('./index');
+const { challengeDay, isPastOfficialAt } = require('../scoring/officialResult');
 
-// Legacy sources may move once to Google Health. Someone with no source yet may
-// connect either new source once.
-const UPGRADES = { fitbit: ['google-health'], 'google-fit': ['google-health'], none: ['google-health', 'whoop'] };
+// The one-time move. A current source has no entry, so it can't move again.
+const CURRENT_SOURCES = ['google-health', 'whoop'];
+const UPGRADES = { fitbit: CURRENT_SOURCES, 'google-fit': CURRENT_SOURCES, none: CURRENT_SOURCES };
 
 const LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', none: 'no source' };
 const sourceLabel = (s) => LABELS[s] || s;
@@ -59,12 +61,31 @@ async function checkSwitch(googleId, toSource, now = new Date()) {
   return { ok: true, locks, upgrade };
 }
 
+// Lock the past days that have steps, from the start of these challenges, so the new
+// source's import can't replace scored days with its own numbers. Days without steps
+// stay open for it, and so does today.
+async function keepScoredDays(googleId, challengeIds, now) {
+  const challenges = await Challenge.find({ _id: { $in: challengeIds } }).select('startDate').lean();
+  const first = challenges.map((c) => challengeDay(c.startDate)).filter(Boolean).sort()[0];
+  if (!first) return;
+  await FitnessHistory.updateMany(
+    {
+      userId: googleId,
+      date: { $gte: ymdToLocalDate(first), $lt: ymdToLocalDate(todayYmd(now)) },
+      steps: { $gt: 0 },
+      finalized: { $ne: true },
+    },
+    { $set: { finalized: true } },
+  );
+}
+
 // After an allowed upgrade, move the lock on every active challenge to the new source.
 async function moveLocks(googleId, toSource, now = new Date()) {
   const locks = await getActiveLocks(googleId, now);
   const ids = locks.filter((l) => l.lockedSource !== toSource && (UPGRADES[l.lockedSource] || []).includes(toSource))
     .map((l) => l.challengeId);
   if (ids.length === 0) return 0;
+  await keepScoredDays(googleId, ids, now);
   const filter = { userId: googleId, challengeId: { $in: ids } };
   await SourceLock.updateMany(filter, { $set: { lockedSource: toSource } });
   await ChallengeParticipant.updateMany(filter, { $set: { lockedSource: toSource } });

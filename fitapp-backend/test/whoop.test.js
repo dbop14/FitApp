@@ -314,6 +314,34 @@ test('connecting WHOOP uses up the one-time move of someone locked with no sourc
   assert.equal((await require('../services/health/sourceLock').checkSwitch('wh-user', 'google-health')).ok, false);
 });
 
+test('moving from Google Fit to WHOOP keeps the points of days already scored', async () => {
+  mockWhoop();
+  const Challenge = require('../models/Challenge');
+  const ChallengeParticipant = require('../models/ChallengeParticipant');
+  const { scoreParticipant } = require('../services/scoring/recountV2');
+  await User.create({ googleId: 'wh-user', name: 'T', dataSource: 'google-fit' });
+  const c = await Challenge.create({ name: 'v2', scoringMode: 'v2', startDate: '2026-11-01', endDate: '2099-01-01', stepGoal: 10000 });
+  await ChallengeParticipant.create({ challengeId: c._id.toString(), userId: 'wh-user' });
+  // WHOOP reports 11250 steps and a workout for Nov 7, and 4100 steps for Nov 9.
+  await FitnessHistory.create({ userId: 'wh-user', date: ymd('2026-11-07'), steps: 8000, source: 'manual', weight: 200 });
+  await FitnessHistory.create({ userId: 'wh-user', date: ymd('2026-11-09'), steps: 0, source: 'google-fit' });
+  const pointsOn = async (date) => {
+    const p = await ChallengeParticipant.findOne({ userId: 'wh-user' });
+    return (await scoreParticipant(c, p)).days.find((d) => d.date === date).total;
+  };
+  const before = await pointsOn('2026-11-07');
+
+  const state = (await startConnect()).searchParams.get('state');
+  assert.match((await callback({ code: 'abc', state })).headers.get('location'), /whoop=connected$/);
+  // The import that connecting starts, for the dates in the fixtures.
+  await health.syncHealthHistory(await User.findOne({ googleId: 'wh-user' }), { days: 30, now: new Date('2026-11-09T20:00:00Z') });
+  assert.equal((await FitnessHistory.findOne({ userId: 'wh-user', date: ymd('2026-11-09') })).steps, 4100, 'a day without steps is filled in');
+  assert.equal((await FitnessHistory.findOne({ userId: 'wh-user', date: ymd('2026-11-07') })).steps, 8000);
+  assert.ok(before > 0);
+  assert.equal(await pointsOn('2026-11-07'), before);
+  assert.equal((await ChallengeParticipant.findOne({ userId: 'wh-user' })).lockedSource, 'whoop');
+});
+
 test('callback rejects an unknown state and a grant missing a scope', async () => {
   mockWhoop({ tokenScope: 'read:cycles read:profile offline' });
   assert.match((await callback({ code: 'abc', state: 'ABCDEFGH' })).headers.get('location'), /reason=expired/);
