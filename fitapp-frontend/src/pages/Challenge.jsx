@@ -11,8 +11,9 @@ import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import EmptyState from '../components/ui/EmptyState'
-import { fetchWithAuth, getApiUrl } from '../utils/apiService'
+import { fetchWithAuth, getApiUrl, authHeaders } from '../utils/apiService'
 import { useChallenges } from '../hooks/useChallenges'
+import { weighInDayNote } from '../utils/weighIn'
 
 /**
  * Challenge Page - Shows active and completed challenges
@@ -126,7 +127,8 @@ const Challenge = () => {
         
         // First, update participant data (silently fail if it doesn't work)
         await fetch(`${apiUrl}/api/update-participant/${challenge._id}/${user.sub}`, {
-          method: 'POST'
+          method: 'POST',
+          headers: authHeaders()
         }).catch(() => {})
         
         // Then fetch leaderboard
@@ -257,7 +259,7 @@ const Challenge = () => {
 
     try {
       // First, validate the challenge code
-      const response = await fetchWithAuth(`${getApiUrl()}/api/challenge/code/${challengeCode.trim()}`)
+      const response = await fetchWithAuth(`${getApiUrl()}/api/challenge/code/${encodeURIComponent(challengeCode.trim())}`)
       
       if (!response.ok) {
         const errorText = await response.text()
@@ -292,23 +294,22 @@ const Challenge = () => {
         // For future challenges, join without starting weight
         // The weight will be set on the first weigh-in day
         try {
-          const participantResponse = await fetchWithAuth(`${getApiUrl()}/api/leaderboard/${challenge._id}/participants`, {
+          const participantResponse = await fetch(`${getApiUrl()}/api/leaderboard/${challenge._id}/participants`, {
             method: 'POST',
             headers: {
-              'Content-Type': 'application/json'
+              'Content-Type': 'application/json',
+              ...authHeaders()
             },
             body: JSON.stringify({
-              userId: user.sub,
-              email: user.email,
-              name: user.name,
-              picture: user.picture,
+              challengeCode: challengeCode.trim(),
               startingWeight: null // Will be set on first weigh-in day
             })
           })
           
           if (participantResponse.ok) {
             console.log('✅ Successfully joined future challenge')
-            saveChallenge(challenge)
+            const { challenge: joinedChallenge } = await participantResponse.json()
+            saveChallenge(joinedChallenge)
             await new Promise(resolve => setTimeout(resolve, 500))
             
             if (user?.sub) {
@@ -325,7 +326,7 @@ const Challenge = () => {
             const errorData = await participantResponse.json().catch(() => ({ error: 'Unknown error' }))
             if (errorData.error === 'User is already a participant in this challenge') {
               alert('You are already a participant in this challenge.')
-              saveChallenge(challenge)
+              saveChallenge(errorData.challenge)
               setChallengeCode('')
               setShowJoinCodeModal(false)
               setValidatedChallenge(null)
@@ -378,16 +379,14 @@ const Challenge = () => {
 
     try {
       // Join the challenge using the leaderboard participants endpoint
-      const participantResponse = await fetchWithAuth(`${getApiUrl()}/api/leaderboard/${validatedChallenge._id}/participants`, {
+      const participantResponse = await fetch(`${getApiUrl()}/api/leaderboard/${validatedChallenge._id}/participants`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          ...authHeaders()
         },
         body: JSON.stringify({
-          userId: user.sub,
-          email: user.email,
-          name: user.name,
-          picture: user.picture,
+          challengeCode: challengeCode.trim(),
           startingWeight: weight
         })
       })
@@ -396,7 +395,8 @@ const Challenge = () => {
         console.log('✅ Successfully joined challenge')
         
         // Save challenge to context immediately so it's available
-        saveChallenge(validatedChallenge)
+        const { challenge: joinedChallenge } = await participantResponse.json()
+        saveChallenge(joinedChallenge)
         
         // Small delay to ensure backend has processed the participant record
         await new Promise(resolve => setTimeout(resolve, 500))
@@ -420,7 +420,7 @@ const Challenge = () => {
         if (errorData.error === 'User is already a participant in this challenge') {
           alert('You are already a participant in this challenge.')
           // Save challenge to context even if already a participant
-          saveChallenge(validatedChallenge)
+          saveChallenge(errorData.challenge)
           setChallengeCode('')
           setStartingWeight('')
           setShowStartingWeightModal(false)
@@ -661,7 +661,7 @@ const Challenge = () => {
 
   return (
     <>
-      <PageHeader title="Challenges" subtitle="Your active and past challenges" actions={headerActions} />
+      <PageHeader title="Challenges" subtitle="Your active and completed challenges" actions={headerActions} />
 
       <div className="page space-y-6">
         {/* Auth status */}
@@ -807,7 +807,7 @@ const Challenge = () => {
                         <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2">
                           <Icon name="users" className="h-4 w-4 text-brand-ink" />
                           <div>
-                            <p className="text-[11px] text-ink-muted">Members</p>
+                            <p className="text-[11px] text-ink-muted">Participants</p>
                             <p className="text-sm font-bold text-ink">{participants.length}</p>
                           </div>
                         </div>
@@ -864,7 +864,7 @@ const Challenge = () => {
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-semibold text-ink">Completed challenges</span>
-              <span className="block text-sm text-ink-muted">Past challenges and final results</span>
+              <span className="block text-sm text-ink-muted">Final results</span>
             </span>
             <Icon name="chevron-right" className="h-5 w-5 text-ink-subtle" />
           </button>
@@ -904,7 +904,7 @@ const Challenge = () => {
           </>
         }
       >
-        <p className="mb-4 text-sm text-ink-muted">Enter the challenge code from your friend or the challenge creator.</p>
+        <p className="mb-4 text-sm text-ink-muted">Enter the challenge code from your friend or the Challenge Admin.</p>
         <label className="label" htmlFor="challenge-join-code">
           Challenge code
         </label>
@@ -945,7 +945,11 @@ const Challenge = () => {
             <Icon name="trophy" className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <p className="font-semibold">{validatedChallenge.name}</p>
-              <p className="opacity-90">This weight is used to track your progress through the challenge.</p>
+              <p className="opacity-90">
+                {weighInDayNote(validatedChallenge)
+                  ? `${weighInDayNote(validatedChallenge)} This one is only shown until your first weigh-in, which sets your starting weight.`
+                  : 'This weight is used to track your progress through the challenge.'}
+              </p>
             </div>
           </div>
         )}

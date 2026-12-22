@@ -60,7 +60,8 @@ const jwt = require('jsonwebtoken');
 const authenticateJWT = require('./middleware/auth');
 const requireAdmin = require('./middleware/requireAdmin');
 const requireSelf = require('./middleware/requireSelf');
-const { getJwtSecret, jwtSecretIsPlaceholder, TOKEN_REISSUE_MAX_AGE_DAYS } = require('./config/auth');
+const { requireUser, requireParticipant } = require('./middleware/challengeAccess');
+const { getJwtSecret, verifySignInToken, jwtSecretIsPlaceholder, TOKEN_REISSUE_MAX_AGE_DAYS } = require('./config/auth');
 
 // Startup side effects (DB connection, cron jobs, listening) only run when this
 // file is executed directly, so tests can require the app without them.
@@ -149,8 +150,10 @@ const recalculateStepPoints = async () => {
       console.error('❌ Error finalizing v2 days:', err.message);
     }
 
+    await freezeDueResults();
+
     for (const challenge of challenges) {
-      if (!shouldRecalculateChallenge(challenge, today)) {
+      if (!shouldRecalculateChallenge(challenge, today) || scoresAreClosed(challenge)) {
         continue;
       }
       if (challenge.scoringMode === 'v2') {
@@ -246,6 +249,8 @@ function isChallengeEnded(challenge) {
 const { ensureValidGoogleTokens } = require('./utils/googleAuth');
 const backfillStepHistoryAndPoints = require('./scripts/backfillStepHistoryAndPoints');
 const { recountV2Challenge, finalizeV2Days } = require('./services/scoring/recountV2');
+const { freezeDueResults } = require('./services/scoring/freezeResult');
+const { scoresAreClosed } = require('./services/scoring/officialResult');
 
 // Connect to MongoDB
 // Add replicaSet parameter if not already present (for replica set mode)
@@ -319,7 +324,13 @@ if (IS_MAIN) cron.schedule('0 0 * * *', async () => {
 
 console.log('⏰ Daily step reset cron job scheduled (runs at midnight)');
 
+// Catch up on results that became official while the backend was down.
+if (IS_MAIN) mongoose.connection.once('connected', () => {
+  freezeDueResults().catch((err) => console.error('❌ Error freezing results at startup:', err.message));
+});
+
 // Recalculate step points hourly to keep totals consistent with history
+// and freeze the scores of challenges whose result has become official
 if (IS_MAIN) cron.schedule('5 * * * *', async () => {
   await recalculateStepPoints();
 }, {
@@ -371,7 +382,13 @@ console.log('⏰ Points v2 jobs scheduled (morning backfill 06:30, finalize pass
 app.use(express.json({ limit: '1mb' }))
 
 // Serve uploaded files
-app.use('/uploads', express.static('uploads'));
+app.use('/uploads', express.static('uploads', {
+  setHeaders: (res) => {
+    // Photos only. The policy also disarms any non-image stored before uploads were checked.
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  },
+}));
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
@@ -465,7 +482,7 @@ app.post('/api/auth/token', async (req, res) => {
 
   let claims;
   try {
-    claims = jwt.verify(presented, getJwtSecret(), { ignoreExpiration: true });
+    claims = verifySignInToken(presented, { ignoreExpiration: true });
   } catch (err) {
     return res.status(401).json({ error: 'Sign in again', needsReauth: true });
   }
@@ -510,38 +527,10 @@ app.post('/api/auth/token', async (req, res) => {
   }
 });
 
-// NOTE: Challenge creation is now handled by /api/challenge route in routes/challenge.js
-// This route includes Matrix room creation. The old route below has been removed to avoid conflicts.
-// If you need to create challenges, use POST /api/challenge which is handled by challengeRoutes
-
-// GET: Return challenge by MongoDB _id
-app.get('/api/challenge/:id', async (req, res) => {
-  try {
-    const challenge = await Challenge.findById(req.params.id);
-    if (!challenge) {
-      return res.status(404).json({ error: 'Challenge not found' });
-    }
-    res.json(challenge);
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch challenge', details: err.message });
-  }
-});
-
-// GET: Return challenge by challenge code
-app.get('/api/challenge/code/:code', async (req, res) => {
-  try {
-    const challenge = await Challenge.findOne({ challengeCode: req.params.code });
-    if (!challenge) {
-      return res.status(404).json({ error: 'Challenge not found' });
-    }
-    res.json(challenge);
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch challenge', details: err.message });
-  }
-});
+// Challenge routes live in routes/challenge.js.
 
 // Leaderboard routes
-app.use('/api/leaderboard', leaderboardRoutes)
+app.use('/api/leaderboard', authenticateJWT, leaderboardRoutes)
 app.use('/api/chat', authenticateJWT, chatRoutes)
 app.use('/api/push', authenticateJWT, pushRoutes)
 
@@ -638,8 +627,8 @@ app.get('/api/auth/refresh-google-fit-token/:googleId', authenticateJWT, require
   }
 });
 
-// Google Fit sync endpoint (no JWT required - uses stored Google tokens)
-app.get('/api/sync-google-fit/:googleId', async (req, res) => {
+// Google Fit sync endpoint, for the signed-in user (uses stored Google tokens)
+app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (req, res) => {
   const { googleId } = req.params;
   if (!googleId) return res.status(400).json({ error: 'Missing googleId' });
   
@@ -1796,7 +1785,7 @@ app.get('/api/sync-google-fit/:googleId', async (req, res) => {
 });
 
 // Get user data (steps, weight, lastSync)
-app.get('/api/user-data/:googleId', authenticateJWT, async (req, res) => {
+app.get('/api/user-data/:googleId', authenticateJWT, requireSelf, async (req, res) => {
   const { googleId } = req.params;
   
   if (!googleId) {
@@ -1824,7 +1813,7 @@ app.get('/api/user-data/:googleId', authenticateJWT, async (req, res) => {
 });
 
 // Get challenges that a user is participating in
-app.get('/api/user-challenges/:googleId', authenticateJWT, async (req, res) => {
+app.get('/api/user-challenges/:googleId', authenticateJWT, requireSelf, async (req, res) => {
   const { googleId } = req.params;
   
   if (!googleId) {
@@ -1844,7 +1833,7 @@ app.get('/api/user-challenges/:googleId', authenticateJWT, async (req, res) => {
       console.log(`🔍 User found: ${redactEmail(user.email)} (${user.name})`);
       
       // Check if there are challenges where user email is in participants array
-      const challengesByEmail = await Challenge.find({ participants: user.email });
+      const challengesByEmail = user.email ? await Challenge.find({ participants: user.email }) : [];
       console.log(`🔍 Found ${challengesByEmail.length} challenges where user email is in participants array`);
       
       // FIX: If user is in Challenge.participants array but has no ChallengeParticipant record, create one
@@ -1897,7 +1886,8 @@ app.get('/api/user-challenges/:googleId', authenticateJWT, async (req, res) => {
           
           // Only set startingWeight if challenge has started AND first weigh-in day has passed
           // Otherwise, it will be set when user confirms weight on first weigh-in day
-          const startingWeightToSet = (challengeHasStarted && firstWeighInDayHasPassed && mostRecentWeight?.weight) 
+          // Points v2: always null here; the recount sets it from the first Weigh-in
+          const startingWeightToSet = (challenge.scoringMode !== 'v2' && challengeHasStarted && firstWeighInDayHasPassed && mostRecentWeight?.weight) 
             ? mostRecentWeight.weight 
             : null;
           
@@ -1967,7 +1957,7 @@ app.get('/api/user-challenges/:googleId', authenticateJWT, async (req, res) => {
 });
 
 // Get user rank across all challenges
-app.get('/api/user-rank/:googleId', authenticateJWT, async (req, res) => {
+app.get('/api/user-rank/:googleId', authenticateJWT, requireSelf, async (req, res) => {
   const { googleId } = req.params;
   
   if (!googleId) {
@@ -2021,7 +2011,7 @@ app.get('/api/user-rank/:googleId', authenticateJWT, async (req, res) => {
 });
 
 // Update participant data with current fitness metrics
-app.post('/api/update-participant/:challengeId/:googleId', async (req, res) => {
+app.post('/api/update-participant/:challengeId/:googleId', authenticateJWT, requireSelf, requireParticipant, async (req, res) => {
   const { challengeId, googleId } = req.params;
   
   if (!challengeId || !googleId) {
@@ -2035,47 +2025,26 @@ app.post('/api/update-participant/:challengeId/:googleId', async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    // Find or create the participant record
-    let participant = await ChallengeParticipant.findOne({ 
+    const participant = await ChallengeParticipant.findOne({ 
       challengeId: challengeId,
       userId: googleId 
     });
 
-    // Get the challenge to check step goal
-    const challenge = await Challenge.findById(challengeId);
-    if (!challenge) {
-      return res.status(404).json({ error: 'Challenge not found' });
-    }
+    const challenge = req.challenge;
 
-    if (!participant) {
-      // Create new participant record
-      participant = new ChallengeParticipant({
-        challengeId: challengeId,
-        userId: googleId,
-        startingWeight: user.weight || 0,
-        lastWeight: user.weight || 0,
-        lastStepDate: user.lastSync || new Date(),
-        lastStepCount: user.steps || 0,
-        points: 0,
-        stepGoalPoints: 0,
-        weightLossPoints: 0,
-        stepGoalDaysAchieved: 0
-      });
-    } else {
-      // Update existing participant record with latest user data
-      // IMPORTANT: Do NOT overwrite lastWeight if it's already set
-      // The weight update endpoint (/api/challenge/:challengeId/participant/:userId/weight) is the authoritative source for weight updates
-      // Only set lastWeight if it's null/undefined (initial case)
-      
-      if ((participant.lastWeight === undefined || participant.lastWeight === null) && 
-          user.weight !== undefined && user.weight !== null && user.weight > 0) {
-        participant.lastWeight = user.weight;
-      }
-      // Otherwise, keep the existing lastWeight (which may have been set via the weight update endpoint)
-      
-      participant.lastStepDate = user.lastSync || participant.lastStepDate;
-      participant.lastStepCount = user.steps !== undefined && user.steps !== null ? user.steps : participant.lastStepCount;
+    // Update existing participant record with latest user data
+    // IMPORTANT: Do NOT overwrite lastWeight if it's already set
+    // The weight update endpoint (/api/challenge/:challengeId/participant/:userId/weight) is the authoritative source for weight updates
+    // Only set lastWeight if it's null/undefined (initial case)
+    
+    if ((participant.lastWeight === undefined || participant.lastWeight === null) && 
+        user.weight !== undefined && user.weight !== null && user.weight > 0) {
+      participant.lastWeight = user.weight;
     }
+    // Otherwise, keep the existing lastWeight (which may have been set via the weight update endpoint)
+    
+    participant.lastStepDate = user.lastSync || participant.lastStepDate;
+    participant.lastStepCount = user.steps !== undefined && user.steps !== null ? user.steps : participant.lastStepCount;
 
     // Recalculate weight loss points using last recorded weight (use current weight if available, otherwise use lastWeight)
     // If lastWeight is null, try to get the most recent weight from history
@@ -2182,106 +2151,6 @@ app.post('/api/update-participant/:challengeId/:googleId', async (req, res) => {
   }
 });
 
-// Update challenge settings (admin only)
-app.put('/api/challenge/:challengeId', async (req, res) => {
-  const { challengeId } = req.params;
-  const updateData = req.body;
-  
-  console.log('🔍 Challenge update request:', {
-    challengeId: challengeId,
-    updateData: updateData,
-    params: req.params,
-    body: req.body
-  });
-  
-  if (!challengeId) {
-    return res.status(400).json({ error: 'Missing challengeId parameter' });
-  }
-
-  try {
-    // Find the challenge
-    const challenge = await Challenge.findById(challengeId);
-    if (!challenge) {
-      return res.status(404).json({ error: 'Challenge not found' });
-    }
-
-    // Check if user is admin (creator)
-    console.log('🔍 Debug challenge update:', {
-      userGoogleId: req.body.userGoogleId,
-      challengeCreatorEmail: redactEmail(challenge.creatorEmail),
-      challengeId: challengeId,
-      participants: challenge.participants
-    });
-    
-    const user = await User.findOne({ googleId: req.body.userGoogleId });
-    console.log('🔍 Found user:', user ? { email: redactEmail(user.email), googleId: user.googleId } : 'User not found');
-    
-    // Check if user is creator or if creatorEmail is missing, check if user is in participants
-    const isCreator = user && challenge.creatorEmail && user.email === challenge.creatorEmail;
-    const isParticipant = user && challenge.participants && challenge.participants.includes(user.email);
-    
-    console.log('🔍 Authorization check:', {
-      isCreator,
-      isParticipant,
-      userEmail: redactEmail(user?.email),
-      challengeCreatorEmail: redactEmail(challenge.creatorEmail),
-      participants: challenge.participants
-    });
-    
-    if (!user || (!isCreator && !isParticipant)) {
-      console.log('❌ Authorization failed:', {
-        userFound: !!user,
-        userEmail: redactEmail(user?.email),
-        challengeCreatorEmail: redactEmail(challenge.creatorEmail),
-        emailsMatch: user?.email === challenge.creatorEmail,
-        isParticipant: isParticipant
-      });
-      return res.status(403).json({ error: 'Only challenge creator can update settings' });
-    }
-
-    // Check if this is a delete request
-    if (updateData._delete) {
-      console.log(`🗑️ Deleting challenge ${challengeId}`);
-      
-      // Delete all participant records for this challenge
-      await ChallengeParticipant.deleteMany({ challengeId: challengeId });
-      console.log(`🗑️ Deleted participant records for challenge ${challengeId}`);
-      
-      // Delete the challenge
-      await Challenge.findByIdAndDelete(challengeId);
-      console.log(`🗑️ Deleted challenge ${challengeId}`);
-      
-      res.json({ 
-        message: 'Challenge deleted successfully',
-        deleted: true
-      });
-      return;
-    }
-
-    // Update challenge fields
-    const allowedFields = ['name', 'startDate', 'endDate', 'stepGoal', 'botName', 'botAvatar', 'isPublic'];
-    allowedFields.forEach(field => {
-      if (updateData[field] !== undefined) {
-        challenge[field] = updateData[field];
-      }
-    });
-
-    await challenge.save();
-
-    console.log(`✅ Updated challenge ${challengeId} settings`);
-
-    res.json({ 
-      message: 'Challenge updated successfully',
-      challenge: challenge
-    });
-  } catch (err) {
-    console.error('Failed to update challenge:', err);
-    res.status(500).json({ error: 'Failed to update challenge', details: err.message });
-  }
-});
-
-
-
 // Admin endpoint to add yesterday's step point for Dylan
 app.post('/api/admin/add-yesterday-step-point', authenticateJWT, requireAdmin, async (req, res) => {
   try {
@@ -2327,18 +2196,15 @@ app.post('/api/save-user', authenticateJWT, async (req, res) => {
   if (!req.body || req.body.googleId !== req.user.googleId) {
     return res.status(403).json({ error: 'Not allowed for this user' });
   }
-  const { googleId, name, email, picture, accessToken, refreshToken, tokenExpiry, steps, weight, date } = req.body;
-  
-  if (!googleId || !email) {
-    return res.status(400).json({ error: 'Missing required fields' });
-  }
+  const { googleId, name, picture, accessToken, refreshToken, tokenExpiry, steps, weight, date } = req.body;
+  // The stored email comes only from Google sign-in: it decides challenge membership.
+  const { email } = req.user;
 
   try {
     // Check if user already exists to preserve custom profile data
     const existingUser = await User.findOne({ googleId });
     
     const updateData = {
-      email,
       accessToken,
       refreshToken,
       tokenExpiry,
@@ -2373,7 +2239,7 @@ app.post('/api/save-user', authenticateJWT, async (req, res) => {
 
     const user = await User.findOneAndUpdate(
       { googleId },
-      { $set: updateData },
+      { $set: updateData, $setOnInsert: { email } },
       { upsert: true, new: true }
     );
 
@@ -2848,7 +2714,7 @@ app.post('/api/admin/fix-stuck-user', authenticateJWT, requireAdmin, async (req,
         const newParticipant = new ChallengeParticipant({
           challengeId: challenge._id,
           userId: user.googleId,
-          startingWeight: user.weight || 0,
+          startingWeight: challenge.scoringMode === 'v2' ? null : user.weight || 0, // v2: set from the first Weigh-in
           lastWeight: user.weight || 0,
           lastStepDate: user.lastSync || new Date(),
           lastStepCount: user.steps || 0,
@@ -2886,37 +2752,12 @@ app.post('/api/admin/fix-stuck-user', authenticateJWT, requireAdmin, async (req,
 
 // Comprehensive endpoint to check and fix dbop1414's challenge memberships
 // Robust step point checking service - can be called frequently
-app.post('/api/sync-step-points', authenticateJWT, async (req, res) => {
+app.post('/api/sync-step-points', authenticateJWT, requireUser, async (req, res) => {
   try {
-    const { userId, forceSync } = req.body;
-    
-    console.log(`🔄 Starting step point sync for user: ${userId || 'ALL USERS'}`);
-    
-    let results = [];
-    let usersToCheck = [];
-    
-    if (userId) {
-      // Sync specific user
-      const user = await User.findOne({ 
-        $or: [
-          { googleId: userId },
-          { email: userId }
-        ]
-      });
-      
-      if (user) {
-        usersToCheck = [user];
-      } else {
-        return res.status(404).json({ error: 'User not found' });
-      }
-    } else {
-      // Sync all users with active challenges
-      const activeParticipants = await ChallengeParticipant.find({}).populate('challengeId');
-      const uniqueUserIds = [...new Set(activeParticipants.map(p => p.userId))];
-      
-      usersToCheck = await User.find({ googleId: { $in: uniqueUserIds } });
-      console.log(`📊 Found ${usersToCheck.length} users with active challenges`);
-    }
+    const user = await User.findOne({ googleId: req.user.googleId });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    const usersToCheck = [user];
+    const results = [];
     
     for (const user of usersToCheck) {
       try {
@@ -3321,7 +3162,7 @@ app.post('/api/admin/force-remove-from-test-leaderboard', authenticateJWT, requi
 // Mount auth routes FIRST to ensure they're registered before other /api routes
 app.use('/api', authRoutes); // OAuth2 routes (must be before /api/auth/token to avoid conflicts)
 app.use('/api/user', authenticateJWT, userRoutes);
-app.use('/api/challenge', challengeRoutes);
+app.use('/api/challenge', authenticateJWT, requireUser, challengeRoutes);
 app.use('/api/realtime', realtimeRoutes.router);
 
 // Admin endpoint to delete ALL challenges (use with caution!)
@@ -3339,6 +3180,9 @@ app.delete('/api/admin/delete-all-challenges', authenticateJWT, requireAdmin, as
     // Delete all participants
     const deletedParticipants = await ChallengeParticipant.deleteMany({});
     console.log(`🗑️ Deleted ${deletedParticipants.deletedCount} participant record(s)`);
+    
+    // Delete the Source Locks of people who had left
+    await require('./models/SourceLock').deleteMany({});
     
     // Delete all chat messages
     const ChatMessage = require('./models/ChatMessage');
@@ -3571,6 +3415,11 @@ app.post('/api/admin/update-starting-weight', authenticateJWT, requireAdmin, asy
     
     if (!participant) {
       return res.status(404).json({ error: 'Participant not found in this challenge' });
+    }
+    
+    const challenge = await Challenge.findById(challengeId).select('scoringMode').lean();
+    if (challenge?.scoringMode === 'v2') {
+      return res.status(400).json({ error: 'In Points v2, Starting Weight comes only from the first Weigh-in. Correct that weight instead.' });
     }
     
     const oldStartingWeight = participant.startingWeight;

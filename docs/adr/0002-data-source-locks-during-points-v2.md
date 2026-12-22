@@ -6,4 +6,6 @@ The one exception is a single move from a Legacy Source, or from no source, to a
 
 ## Consequences
 
-- The lock should survive leaving and rejoining, and last through the 48 hours after the end date. The code doesn't do either yet ([#7](https://github.com/dbop14/FitApp/issues/7)).
+- After that move, past days that already have steps keep them, so the new Data Source can't change what was scored. It fills in days without steps, and takes over from the day of the move.
+- The lock survives leaving and rejoining, and lasts through the 48 hours after the end date ([#7](https://github.com/dbop14/FitApp/issues/7)).
+- Someone who leaves can't switch Data Source until that Challenge's result is official, even if they never rejoin.

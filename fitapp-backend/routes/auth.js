@@ -218,7 +218,7 @@ function getFrontendUrl(req) {
 // 1. Start Fitbit OAuth flow
 // Fitbit's legacy API shut down on 2026-10-30; new Fitbit connections are not offered.
 router.get('/auth/fitbit', (req, res) => {
-  res.redirect(`${getFrontendUrl(req)}/data-source-settings?error=${encodeURIComponent('Fitbit is no longer available. Connect Google Health instead.')}`);
+  res.redirect(`${getFrontendUrl(req)}/data-source-settings?error=${encodeURIComponent('Fitbit is no longer available. Connect Google Health or WHOOP instead.')}`);
 });
 
 // 2. Handle Fitbit OAuth callback
@@ -542,6 +542,7 @@ router.get('/auth/whoop/callback', async (req, res) => {
     user.fitbitRefreshToken = undefined;
     user.fitbitTokenExpiry = undefined;
     await user.save();
+    if (lock.upgrade) await sourceLock.moveLocks(googleId, 'whoop');
     console.log(`✅ User ${googleId} connected WHOOP`);
     backfillAfterConnect(user, 'WHOOP');
     return back({ whoop: 'connected' });

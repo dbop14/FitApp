@@ -2,7 +2,7 @@
 // expectations to make a change pass: Classic must keep working exactly as is.
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { startApp } = require('./helpers');
+const { sign, startApp } = require('./helpers');
 const { connectTestDb, resetTestDb, disconnectTestDb, daysFromToday, ymd } = require('./db');
 const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
@@ -88,7 +88,8 @@ test('23:55 backfill recount: step days plus % of starting weight lost, rounded'
   const { challenge, participant } = await seedClassic({ startingWeight: 200, steps: [11000, 3000, 10500] });
   // Latest weight reading anywhere in history: 190.5 lbs = 4.75% lost -> 5 points.
   await FitnessHistory.findOneAndUpdate({ userId: 'user-a', date: daysFromToday(-1) }, { weight: 190.5 });
-  await FitnessHistory.create({ userId: 'user-a', date: daysFromToday(-3), weight: 199 });
+  // seedClassic already made this day's row, and there is only one row per User per day.
+  await FitnessHistory.findOneAndUpdate({ userId: 'user-a', date: daysFromToday(-3) }, { weight: 199 });
 
   await recalcStepPointsForParticipant(participant, challenge);
 
@@ -114,7 +115,7 @@ test('manual weigh-in: points = step points + rounded % of starting weight lost'
 
   const res = await fetch(`${app.base}/api/challenge/${challenge._id}/participant/user-a/weight`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sign('user-a')}` },
     body: JSON.stringify({ weight: 195 }), // 2.5% lost -> 3 points
   });
   assert.equal(res.status, 200);
@@ -128,7 +129,7 @@ test('manual weigh-in at the start of a challenge sets startingWeight and scores
   const { challenge, participant } = await seedClassic({ startingWeight: null, steps: [] });
   const res = await fetch(`${app.base}/api/challenge/${challenge._id}/participant/user-a/weight`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sign('user-a')}` },
     body: JSON.stringify({ weight: 210 }),
   });
   assert.equal(res.status, 200);

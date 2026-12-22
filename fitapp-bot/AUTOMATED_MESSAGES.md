@@ -1,72 +1,39 @@
-# Automated Messages Sent by Fitness Bot
+# Announcements posted by the bot
 
-The bot sends the following automated messages:
+| Announcement | When it is checked | Due when | Message type |
+|---|---|---|---|
+| Weigh-in reminder | 8:00 | Today is the Weigh-in Day of an Active Challenge. "First weigh-in" wording on the first one | `weighInReminderCard` |
+| Start reminder | 8:00 | The Challenge starts tomorrow. Gives the date of the first Weigh-in Day | `startReminderCard` |
+| Weight-loss card | 9:00 | The Participant recorded a Weigh-in yesterday that is below their Starting Weight. Not after the last day | `weightLossCard` |
+| Winner | 10:00 | The backend reports an Official Result with a top score above 0. Tied Winners share one card | `winnerCard` |
+| Daily step update | 12:00, 18:00, 21:00, after a sync | The Challenge is active and has Participants | `text` |
+| Step goal card (Classic) | When points are saved, and every 10 minutes | A step point was earned for today | `stepGoalCard` |
+| Goal bonus card (Points v2) | Every 10 minutes | Today's steps earned the goal bonus | `goalBonusCard` |
+| Weekly bonus card (Points v2) | Every 10 minutes | The bonus of a week that is running or ended yesterday was earned. Not after the last day | `weeklyBonusCard` |
+| Welcome card | Every 2 minutes | Someone joined in the last 24 hours and the Challenge isn't over | `welcomeCard` |
 
-## 1. Step Point Change Messages
-- **Trigger**: Every 30 seconds (interval)
-- **Function**: `checkStepPointChanges()`
-- **Condition**: When a participant's `stepGoalPoints` increases
-- **Message Type**: Card message (`stepGoalCard`)
-- **Logs**: `🔔 Step point increase detected`, `📤 Calling sendCardMessage`
+Times are in `APP_TIMEZONE` (America/New_York by default). Challenges run for whole days, from the start of the first day to the end of the last. A time saved with a start or end date is ignored.
 
-## 2. New Participant Welcome Messages
-- **Trigger**: Every 2 minutes (interval) + on startup
-- **Function**: `checkNewParticipants()`
-- **Condition**: New participant joined within last hour OR challenge started within last 7 days
-- **Message Type**: Card message (`welcomeCard`)
-- **Logs**: `👋 Welcoming new participant`, `✅ Successfully sent welcome card`
+## How it works
 
-## 3. Daily Step Updates
-- **Trigger**: Cron jobs at 12:00 PM (noon) and 9:00 PM (21:00)
-- **Function**: `sendDailyStepUpdate()`
-- **Condition**: Active challenges with participants
-- **Message Type**: Plain text message
-- **Logs**: `📊 Running daily step update`, `📤 Sending daily step update`
+- **`announcements.js` decides** what is due and what it says. It takes the Challenges, standings, what has already been posted and the current time, and needs no database, cron or Matrix. `challengeDays.js` has the day rules.
+- **`index.js` runs it** on the schedule above and loads what it needs. The backend does all scoring.
+- **`delivery.js` sends it**: saved to the app's chat with a push notification first, through the backend, then copied to Matrix (`docs/adr/0005`). If the backend can't be reached, the message is saved straight to MongoDB without a push. A Challenge without a Matrix room, or with Matrix down, still gets everything in the app.
 
-## 4. Weigh-In Reminders
-- **Trigger**: Cron job at 8:00 AM daily
-- **Function**: `sendWeighInReminder()`
-- **Condition**: Today is the challenge's `weighInDay` AND challenge is active
-- **Message Type**: Card message (`weighInReminderCard`)
-- **Logs**: `⚖️ Checking for weigh-in reminders`, `⚖️ Sending weigh-in reminder`
+## Posted only once
 
-## 5. Weight Loss Celebrations
-- **Trigger**: Cron job at 9:00 AM daily
-- **Function**: `checkWeightLossCelebrations()`
-- **Condition**: Yesterday was weigh-in day AND participant lost weight
-- **Message Type**: Card message (`weightLossCard`)
-- **Logs**: `🎉 Checking for weight loss celebrations`, `🎉 Weight loss detected!`
+Each Announcement has an `announcementKey`, such as `weigh-in:<challengeId>:2026-12-28`, saved with its chat message. A unique index allows each key once, so a restart, a retry or two overlapping checks can't post it twice. If Matrix misses its copy, it isn't sent again.
 
-## 6. Challenge Winner Announcements
-- **Trigger**: Cron job at 10:00 AM daily
-- **Function**: `announceChallengeWinner()`
-- **Condition**: Challenge has ended (endDate <= today) AND winner not yet announced
-- **Message Type**: Card message (`winnerCard`)
-- **Logs**: `🏆 Checking for challenge winners`, `📤 Sending winner announcement`
+## When one is missed
 
-## 7. Challenge Start Reminders
-- **Trigger**: Cron job at 8:00 AM daily
-- **Function**: `sendChallengeStartReminders()`
-- **Condition**: Challenge starts tomorrow (startDate = tomorrow)
-- **Message Type**: Plain text message
-- **Logs**: `📅 Checking for challenge start reminders`, `📤 Sending challenge start reminder`
+- Reminders, weight-loss cards and step updates are skipped, not sent late.
+- Step goal, goal bonus, weekly bonus and welcome cards are tried again at the next check while they are still due.
+- The Winner is tried again daily for up to 7 days after the result is official. Challenges that ended before the bot first ran this version (`botstates` in MongoDB) never get one.
 
-## Common Conditions for All Messages
+## Other bot messages
 
-All messages check:
-- ✅ `mongoConnected` - MongoDB must be connected
-- ✅ `matrixConnected` - Matrix must be connected
-- ✅ `challenge.matrixRoomId` - Challenge must have a Matrix room
-- ✅ `!announcedWinners.has(challengeKey)` - Winner not already announced (prevents all messages after winner)
+The backend posts "has weighed in" messages and the card for leaving a Challenge itself.
 
 ## Debugging
 
-All functions now have comprehensive logging:
-- Entry/exit logs
-- Condition checks
-- Participant/challenge counts
-- Success/failure messages
-- Error details with stack traces
-
-Check bot logs with: `docker-compose logs fitness-bot --tail 100`
-
+`docker logs fitapp-prod-bot --tail 100`. Each Announcement logs one line with its key and `posted`, `duplicate` (already in the chat) or `failed` (nothing was saved).

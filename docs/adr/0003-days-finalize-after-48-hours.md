@@ -7,5 +7,5 @@ The result doesn't wait for missing data. A day with no step data never finalize
 ## Consequences
 
 - The Winner is announced about three days after the end date, not the next morning.
-- Freezing at the official result, and announcing only then, isn't built yet ([#5](https://github.com/dbop14/FitApp/issues/5)).
+- The freeze is one final count (`services/scoring/freezeResult.js`). After it, no sync, weight edit or leaderboard view changes a score.
 - Classic is unaffected: its result is official as soon as the Challenge ends.

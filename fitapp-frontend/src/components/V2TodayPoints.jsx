@@ -20,7 +20,7 @@ const V2TodayPoints = ({ challenge, onClick }) => {
   const items = [
     { label: 'Steps', value: t.stepPoints, icon: 'steps' },
     { label: 'Goal bonus', value: t.goalBonusPoints, icon: 'target' },
-    { label: 'Effort', value: t.effortPoints, icon: 'flame' },
+    { label: 'Effort Points', value: t.effortPoints, icon: 'flame' },
     { label: 'Strength', value: t.strengthPoints, icon: 'dumbbell' },
   ]
   const provisional = row.today ? row.today.provisional !== false : true
