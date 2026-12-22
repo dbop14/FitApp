@@ -21,6 +21,7 @@ const ChatMessage = require('./models/ChatMessage');
 const FitnessHistory = require('./models/FitnessHistory');
 const announcements = require('./announcements');
 const { createDelivery } = require('./delivery');
+const { roomOptions } = require('./matrixRoom');
 const { addDays, dayOf, dayBounds, isActiveOn, hasEndedBy } = require('./challengeDays');
 
 // MongoDB connection
@@ -472,24 +473,18 @@ const ensureMatrixRooms = async () => {
 
         // Create room if it doesn't exist
         if (!roomId) {
-          const roomOptions = {
-            preset: 'public_chat',
-            name: `${challenge.name} - Fitness Challenge`,
-            topic: `Fitness challenge: ${challenge.stepGoal || 10000} steps daily goal. Duration: ${challenge.startDate} to ${challenge.endDate}`,
-            visibility: 'public'
-          };
+          const options = roomOptions(challenge);
 
           try {
-            roomOptions.room_alias_name = `challenge-${challenge._id}`;
-            const createResponse = await matrixClient.createRoom(roomOptions);
+            const createResponse = await matrixClient.createRoom(options);
             // Handle both string (old API) and object (new API) responses
             roomId = typeof createResponse === 'string' ? createResponse : (createResponse.room_id || createResponse);
             console.log(`✅ Created Matrix room: ${roomId}`);
           } catch (createErr) {
             // If alias is taken, create without alias
             if (createErr.data && createErr.data.errcode === 'M_ROOM_IN_USE') {
-              delete roomOptions.room_alias_name;
-              const createResponse = await matrixClient.createRoom(roomOptions);
+              delete options.room_alias_name;
+              const createResponse = await matrixClient.createRoom(options);
               // Handle both string (old API) and object (new API) responses
               roomId = typeof createResponse === 'string' ? createResponse : (createResponse.room_id || createResponse);
               console.log(`✅ Created Matrix room (without alias): ${roomId}`);

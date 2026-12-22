@@ -179,10 +179,10 @@ router.post('/', async (req, res) => {
         // Create room if it doesn't exist
         if (!roomId) {
           const roomOptions = {
-            preset: 'public_chat',
+            preset: 'private_chat',
             name: `${name} - Fitness Challenge`,
             topic: `Fitness challenge: ${stepGoal} steps daily goal. Duration: ${startDate} to ${endDate}`,
-            visibility: 'public'
+            visibility: 'private'
           };
           
           // Try with alias first
