@@ -30,6 +30,13 @@ test('Matrix down: it appears once in the app and is not posted again', async ()
   assert.equal(chat.size, 1);
 });
 
+test('no Matrix room: it still appears once in the app', async () => {
+  const send = deliver({ copyToMatrix: async ({ roomId }) => { if (roomId) matrix.push(roomId); } });
+  const noRoom = { ...card, roomId: null };
+  assert.deepEqual([await send(noRoom), await send(noRoom)], ['posted', 'duplicate']);
+  assert.deepEqual([chat.size, matrix.length], [1, 0]);
+});
+
 test('restarted between saving and the Matrix copy: the room misses it, the app keeps one', async () => {
   chat.set(card.key, 'pushed'); // saved just before the bot stopped
   assert.equal(await deliver()(card), 'duplicate');
