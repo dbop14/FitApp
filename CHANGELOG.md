@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bot: goal bonus cards no longer repeat in the evening when the bot runs in UTC
 
 ### Changed
+- Bot: the Winner is announced once, at 10:00 after the result is official, in both scoring modes. Tied
+  Winners share one card, and there is no Winner if the top score is 0. A failed announcement is tried
+  again daily for up to 7 days
 - Scores freeze at the Official Result: when a Classic challenge ends, and 48 hours later for Points v2.
   After a challenge's last day its dates can't change either.
 - A challenge's rules are fixed once it starts: the step goal, start date, weigh-in day and scoring mode

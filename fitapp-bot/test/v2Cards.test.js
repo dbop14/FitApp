@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { planV2Cards, v2WinnerMessage } = require('../v2Cards');
+const { planV2Cards } = require('../v2Cards');
 
 const challenge = { name: 'Winter v2', stepGoal: 10000 };
 const row = (over = {}) => ({
@@ -38,15 +38,4 @@ test('weekly card for the current or just-ended week only, numbered from 1', () 
 test('no weekly card for weeks without the bonus', () => {
   const cards = planV2Cards(challenge, [row({ weeks: [{ index: 2, startDate: '2026-11-16', activeDays: 4, points: 0 }] })], { todayYmd: '2026-11-20' });
   assert.equal(cards.filter((c) => c.type === 'weeklyBonusCard').length, 0);
-});
-
-test('winner message uses total points and the v2 breakdown', () => {
-  const { message, cardData } = v2WinnerMessage(challenge, {
-    name: 'Dana Smith', totalPoints: 251.4,
-    breakdown: { steps: 180.2, goalBonus: 30, effort: 21.2, strength: 8, weekly: 10, weightLoss: 2 },
-  });
-  assert.match(message, /winner of Winter v2 is Dana with 251\.4 total points/);
-  assert.match(message, /- Effort: 21\.2/);
-  assert.equal(cardData.totalPoints, 251.4);
-  assert.equal(cardData.scoringMode, 'v2');
 });

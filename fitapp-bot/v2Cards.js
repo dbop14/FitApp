@@ -65,34 +65,4 @@ function planV2Cards(challenge, rows, { todayYmd, weekLengthDays = 7 }) {
   return cards;
 }
 
-// Winner message for a v2 challenge from the top leaderboard row.
-function v2WinnerMessage(challenge, row) {
-  const b = row.breakdown || {};
-  const name = firstName(row.name);
-  const lines = [
-    `Challenge Complete! The winner of ${challenge.name} is ${name} with ${fmt(row.totalPoints)} total points!`,
-    '',
-    'Breakdown:',
-    `- Steps: ${fmt(b.steps || 0)}`,
-    `- Daily goal bonus: ${fmt(b.goalBonus || 0)}`,
-    `- Effort: ${fmt(b.effort || 0)}`,
-    `- Strength: ${fmt(b.strength || 0)}`,
-    `- Weekly bonus: ${fmt(b.weekly || 0)}`,
-    `- Weight loss: ${fmt(b.weightLoss || 0)}`,
-    '',
-    'Congratulations on your dedication and hard work!',
-  ];
-  return {
-    message: lines.join('\n'),
-    cardData: {
-      userName: name,
-      totalPoints: row.totalPoints,
-      breakdown: b,
-      weightLossPoints: b.weightLoss || 0,
-      challengeName: challenge.name,
-      scoringMode: 'v2',
-    },
-  };
-}
-
-module.exports = { planV2Cards, v2WinnerMessage, WEEKLY_ANNOUNCE_GRACE_DAYS };
+module.exports = { planV2Cards, WEEKLY_ANNOUNCE_GRACE_DAYS };

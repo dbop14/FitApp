@@ -42,10 +42,14 @@ Challenges run for whole days in `APP_TIMEZONE` (America/New_York by default), f
 
 ## 6. Challenge Winner Announcements
 - **Trigger**: Cron job at 10:00 AM daily
-- **Function**: `announceChallengeWinner()`
-- **Condition**: Challenge has ended (its last day is before today) AND winner not yet announced
+- **Function**: `announceWinners()`, decided in `announcements.js` and sent by `delivery.js`
+- **Condition**: The backend reports an Official Result (Classic: the last day is over; Points v2: 48 hours later) with a top score above 0
+- **Content**: One card. Tied Winners are all named with their shared total; a single Winner also gets the breakdown
+- **Once only**: The chat message has a unique `announcementKey`. A Winner that couldn't be saved is tried again daily for up to 7 days after the result is official
+- **Never announced**: Challenges that ended before the bot first ran this version (`botstates` in MongoDB)
+- **Matrix**: Optional copy. Without a room or a connection the card still appears in the app
 - **Message Type**: Card message (`winnerCard`)
-- **Logs**: `🏆 Checking for challenge winners`, `📤 Sending winner announcement`
+- **Logs**: `🏆 Winner announcement for challenge`
 
 ## 7. Challenge Start Reminders
 - **Trigger**: Cron job at 8:00 AM daily
@@ -57,11 +61,10 @@ Challenges run for whole days in `APP_TIMEZONE` (America/New_York by default), f
 
 ## Common Conditions for All Messages
 
-All messages check:
+All messages except the Winner check:
 - ✅ `mongoConnected` - MongoDB must be connected
 - ✅ `matrixConnected` - Matrix must be connected
 - ✅ `challenge.matrixRoomId` - Challenge must have a Matrix room
-- ✅ `!announcedWinners.has(challengeKey)` - Winner not already announced (prevents all messages after winner)
 
 ## Debugging
 

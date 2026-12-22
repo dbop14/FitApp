@@ -18,7 +18,9 @@ const Challenge = require('./models/Challenge');
 const ChallengeParticipant = require('./models/ChallengeParticipant');
 const User = require('./models/User');
 const ChatMessage = require('./models/ChatMessage'); // You'll need to create this model or import from backend
-const { planV2Cards, v2WinnerMessage } = require('./v2Cards');
+const { planV2Cards } = require('./v2Cards');
+const { winnerKey, awaitingWinner, dueWinners } = require('./announcements');
+const { createDelivery } = require('./delivery');
 const { addDays, weekdayOf, dayOf, dayBounds, savedDay, isActiveOn, hasEndedBy } = require('./challengeDays');
 const { weighInReminder, startReminder } = require('./reminders');
 
@@ -550,8 +552,6 @@ const previousStepPoints = new Map(); // challengeId-userId -> stepGoalPoints
 const previousWeightLossPercentages = new Map(); // challengeId-userId -> weightLossPercentage
 // Track welcomed participants (persist across restarts using participant _id timestamps)
 const welcomedParticipants = new Set(); // challengeId-userId
-// Track announced winners
-const announcedWinners = new Set(); // challengeId
 // Track step point increases currently being processed to prevent duplicates
 const processingStepPointIncreases = new Set(); // challengeId-userId
 
@@ -597,12 +597,6 @@ const handleStepPointIncrease = async (participant, previousPoints, currentPoint
   if (challenge && challenge.matrixRoomId && user) {
     // Only send if challenge is active
     if (isActiveOn(challenge, todayStr)) {
-      // Skip if winner already announced
-      const challengeKey = challenge._id.toString();
-      if (announcedWinners.has(challengeKey)) {
-        console.log(`   ⏭️ Skipping - winner already announced for challenge ${challengeKey}`);
-        return;
-      }
       console.log(`   ✅ Challenge is active, sending step point message to room ${challenge.matrixRoomId}`);
 
       const userName = user.name || user.email || 'Someone';
@@ -794,7 +788,7 @@ const checkV2Bonuses = async () => {
     const challenges = await findActiveChallenges(todayYmd, { scoringMode: 'v2' });
     for (const challenge of challenges) {
       const challengeKey = challenge._id.toString();
-      if (!challenge.matrixRoomId || announcedWinners.has(challengeKey)) continue;
+      if (!challenge.matrixRoomId) continue;
       let rows;
       try {
         rows = await fetchV2Leaderboard(challengeKey);
@@ -836,12 +830,6 @@ const sendDailyStepUpdate = async () => {
         continue;
       }
 
-      // Skip if winner already announced
-      const challengeKey = challenge._id.toString();
-      if (announcedWinners.has(challengeKey)) {
-        console.log(`   ⏭️ Skipping - winner already announced`);
-        continue;
-      }
       console.log(`   ✅ Challenge is active, preparing daily step update`);
 
       const participants = await ChallengeParticipant.find({ challengeId: challenge._id.toString() })
@@ -926,10 +914,6 @@ const sendWeighInReminder = async () => {
         continue;
       }
 
-      // Skip if winner already announced
-      const challengeKey = challenge._id.toString();
-      if (announcedWinners.has(challengeKey)) continue;
-
       const botName = challenge.botName || 'Fitness Motivator';
       console.log(`⚖️ Sending weigh-in reminder to room ${challenge.matrixRoomId} for challenge ${challenge.name}`);
       // Send as card message
@@ -1010,10 +994,6 @@ const checkWeightLossCelebrations = async () => {
           
           const user = await User.findOne({ googleId: participant.userId });
           if (user && challenge.matrixRoomId) {
-            // Skip if winner already announced
-            const challengeKey = challenge._id.toString();
-            if (announcedWinners.has(challengeKey)) continue;
-
             const userName = user.name || user.email || 'Someone';
             const firstName = userName.split(' ')[0];
             const message = `Congratulations ${firstName}! You've lost ${weightLost.toFixed(1)} pounds since the start of the challenge. That's amazing progress - keep up the great work!`;
@@ -1052,116 +1032,75 @@ const checkWeightLossCelebrations = async () => {
   }
 };
 
-// Announce challenge winner
-const announceChallengeWinner = async () => {
-  console.log('🏆 announceChallengeWinner:entry - mongoConnected:', mongoConnected);
-  if (!mongoConnected) {
-    console.log('🏆 announceChallengeWinner:earlyReturn - MongoDB not connected');
-    return;
-  }
+// --- Announcements (announcements.js decides, delivery.js sends) ---------------
 
-  try {
-    const todayStr = today();
-    console.log(`🏆 Checking for challenge winners - today is ${todayStr}`);
+const botHeaders = () => {
+  const botSecret = process.env.BOT_SECRET || process.env.BOT_PASSWORD;
+  return { 'Content-Type': 'application/json', ...(botSecret && { 'x-bot-secret': botSecret }) };
+};
 
-    // Every challenge whose last day is over (announcedWinners skips those already done)
-    const challenges = (await Challenge.find({}).lean()).filter((challenge) => hasEndedBy(challenge, todayStr));
-    console.log(`🏆 Found ${challenges.length} challenges that have ended`);
+const chatFields = ({ key, challengeId, sender, message, messageType, cardData, userId, userPicture }) => ({
+  announcementKey: key, challengeId, sender, message, isBot: true, messageType, cardData, userId, userPicture,
+});
 
-    for (const challenge of challenges) {
-      console.log(`🏆 Checking challenge ${challenge.name}: endDate=${challenge.endDate}, matrixRoomId=${!!challenge.matrixRoomId}`);
-      if (!challenge.matrixRoomId) {
-        console.log(`   ⏭️ Skipping - no matrixRoomId`);
-        continue;
-      }
-
-      const challengeKey = challenge._id.toString();
-      
-      // Skip if we've already announced winner for this challenge
-      if (announcedWinners.has(challengeKey)) {
-        console.log(`   ⏭️ Skipping - winner already announced`);
-        continue;
-      }
-      
-      if (challenge.scoringMode === 'v2') {
-        // Points v2: the winner has the highest totalPoints, freshly recounted.
-        let rows = [];
-        try {
-          rows = await fetchV2Leaderboard(challengeKey);
-        } catch (err) {
-          console.error(`   ❌ Could not load v2 leaderboard: ${err.message}`);
-          continue;
-        }
-        const top = [...rows].sort((a, b) => (b.totalPoints || 0) - (a.totalPoints || 0))[0];
-        if (!top) {
-          console.log('   ⏭️ Skipping - no participants');
-          continue;
-        }
-        const { message, cardData } = v2WinnerMessage(challenge, top);
-        await sendCardMessage(challenge.matrixRoomId, message, challenge._id, challenge.botName || 'Fitness Motivator', 'winnerCard', cardData, top.picture, top.userId);
-        announcedWinners.add(challengeKey);
-        continue;
-      }
-
-      const participants = await ChallengeParticipant.find({ challengeId: challengeKey })
-        .sort({ points: -1 })
-        .limit(1);
-      console.log(`   Found ${participants.length} participants (checking winner)`);
-
-      if (participants.length === 0) {
-        console.log(`   ⏭️ Skipping - no participants`);
-        continue;
-      }
-
-      const winner = participants[0];
-      console.log(`   Winner: ${winner.userId} with ${winner.points} points`);
-      const user = await User.findOne({ googleId: winner.userId });
-      
-      if (!user) {
-        console.log(`   ⏭️ Skipping - winner user not found`);
-        continue;
-      }
-      console.log(`   ✅ Winner user found: ${user.name || user.email}`);
-
-      const userName = user.name || user.email || 'Unknown';
-      const firstName = userName.split(' ')[0];
-      const totalPoints = winner.points || 0;
-      const stepPoints = winner.stepGoalPoints || 0;
-      const weightLossPoints = winner.weightLossPoints || 0;
-
-      let message = `Challenge Complete! The winner of ${challenge.name} is ${firstName} with ${totalPoints.toLocaleString()} total points!`;
-      message += `\n\nBreakdown:`;
-      message += `\n- Step Goal Points: ${stepPoints.toLocaleString()}`;
-      message += `\n- Weight Loss Points: ${weightLossPoints.toLocaleString()}`;
-      message += `\n\nCongratulations on your dedication and hard work!`;
-
-      const botName = challenge.botName || 'Fitness Motivator';
-      console.log(`   📤 Sending winner announcement to room ${challenge.matrixRoomId}`);
-      await sendCardMessage(
-        challenge.matrixRoomId,
-        message,
-        challenge._id,
-        botName,
-        'winnerCard',
-        {
-          userName: firstName,
-          totalPoints: totalPoints,
-          stepPoints: stepPoints,
-          weightLossPoints: weightLossPoints,
-          challengeName: challenge.name
-        },
-        user.picture,
-        winner.userId
-      );
-      console.log(`   ✅ Winner announcement sent for challenge ${challenge.name}`);
-      
-      // Mark as announced - this prevents all future messages for this challenge
-      announcedWinners.add(challengeKey);
+const deliver = createDelivery({
+  postToApp: async (announcement) => {
+    const res = await fetch(`${backendBase()}/api/chat/${announcement.challengeId}/messages`, {
+      method: 'POST', headers: botHeaders(), body: JSON.stringify(chatFields(announcement)), signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok) throw new Error(`chat ${res.status}`);
+    return !(await res.json()).duplicate;
+  },
+  saveToChat: async (announcement) => {
+    await ChatMessage.init(); // the unique index on the key must exist first
+    try {
+      await ChatMessage.create(chatFields(announcement));
+      return true;
+    } catch (err) {
+      if (err.code === 11000) return false;
+      throw err;
     }
-    console.log(`✅ Finished checking all challenge winners`);
+  },
+  copyToMatrix: async ({ roomId, message }) => {
+    if (!roomId || !matrixClient || !matrixConnected) return;
+    await withTimeout(matrixClient.sendEvent(roomId, 'm.room.message', { msgtype: 'm.text', body: message }), MATRIX_REQUEST_TIMEOUT_MS, 'Matrix message');
+  },
+});
+
+// The moment this bot first started announcing Winners from the Official Result.
+// Challenges that ended before it never get a Winner Announcement.
+const winnersSince = async () => {
+  const states = mongoose.connection.collection('botstates');
+  await states.updateOne({ _id: 'winner-announcements' }, { $setOnInsert: { since: new Date() } }, { upsert: true });
+  return (await states.findOne({ _id: 'winner-announcements' })).since;
+};
+
+const fetchStandings = async (challengeId) => {
+  const res = await fetch(`${backendBase()}/api/leaderboard/${challengeId}/standings`, { headers: botHeaders(), signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new Error(`standings ${res.status}`);
+  return res.json();
+};
+
+const announceWinners = async () => {
+  if (!mongoConnected) return;
+  try {
+    const challenges = await Challenge.find({}).lean();
+    const announced = await ChatMessage.distinct('challengeId', { messageType: 'winnerCard', isBot: true });
+    const context = { posted: new Set(announced.map(winnerKey)), since: await winnersSince(), now: new Date(), timeZone: BOT_TIMEZONE };
+    const standings = new Map();
+    for (const challenge of awaitingWinner(challenges, context)) {
+      const id = challenge._id.toString();
+      try {
+        standings.set(id, await fetchStandings(id));
+      } catch (err) {
+        console.error(`❌ Could not load standings for ${challenge.name}, trying again tomorrow: ${err.message}`);
+      }
+    }
+    for (const announcement of dueWinners(challenges, { ...context, standings })) {
+      console.log(`🏆 Winner announcement for challenge ${announcement.challengeId}: ${await deliver(announcement)}`);
+    }
   } catch (err) {
-    console.error('❌ Error announcing challenge winner:', err.message);
-    console.error(err.stack);
+    console.error('❌ Error announcing challenge winners:', err.message);
   }
 };
 
@@ -1313,9 +1252,8 @@ const checkNewParticipants = async () => {
         const challengeStartedRecently = Boolean(startDay) && today() <= addDays(startDay, 7); // Within last 7 days, or not started
         
         if (timeDiff <= oneHour || challengeStartedRecently) {
-          // Skip if winner already announced
-          const challengeKey = challenge._id.toString();
-          if (announcedWinners.has(challengeKey)) {
+          // Skip if the challenge is over
+          if (hasEndedBy(challenge, today())) {
             continue;
           }
 
@@ -1396,12 +1334,6 @@ const sendChallengeStartReminders = async () => {
         continue;
       }
 
-      // Skip if winner already announced
-      const challengeKey = challenge._id.toString();
-      if (announcedWinners.has(challengeKey)) {
-        console.log(`   ⏭️ Skipping - winner already announced`);
-        continue;
-      }
 
       const botName = challenge.botName || 'Fitness Motivator';
       console.log(`   📤 Sending challenge start reminder to room ${challenge.matrixRoomId}`);
@@ -1515,7 +1447,7 @@ const setupCronJobs = () => {
   // Challenge winner announcements - check daily at 10 AM
   cron.schedule('0 10 * * *', () => {
     console.log('🏆 Checking for challenge winners...');
-    announceChallengeWinner();
+    announceWinners();
   }, cronOptions);
 
   // Challenge start reminders - check daily at 8 AM
@@ -1602,6 +1534,7 @@ const start = async () => {
     
     // Connect to MongoDB
     await connectMongo();
+    await winnersSince();
     
     // Connect to Matrix (may fail, but we continue anyway)
     let client = null;
