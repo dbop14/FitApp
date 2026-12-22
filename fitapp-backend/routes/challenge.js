@@ -18,6 +18,7 @@ const { checkEdit, fixedFields } = require('../services/challengeRules');
 const deleteChallenge = require('../services/deleteChallenge');
 const { sourceToLock } = require('../services/health/sourceLock');
 const { savePhoto } = require('../middleware/upload');
+const { limitCodeGuesses } = require('../middleware/codeGuessLimit');
 
 // Matrix client for creating rooms - will be authenticated on first use
 let matrixClient = null;
@@ -274,13 +275,14 @@ router.delete('/:challengeId/photo', requireChallengeAdmin, async (req, res) => 
 // Look up a challenge by its code, for the join screen. The caller is usually not a
 // Participant yet, so return only what that screen shows. Joining is
 // POST /api/leaderboard/:challengeId/participants, which checks the code again.
-router.get('/code/:code', async (req, res) => {
+router.get('/code/:code', limitCodeGuesses, async (req, res) => {
   try {
     const challenge = await Challenge.findOne({ challengeCode: req.params.code })
       .select('name startDate weighInDay scoringMode').lean();
     if (!challenge) {
       return res.status(404).json({ error: 'Challenge not found' });
     }
+    req.codeWasRight();
     res.json({ _id: challenge._id, name: challenge.name, startDate: challenge.startDate, weighInDay: challenge.weighInDay, scoringMode: challenge.scoringMode });
   } catch (error) {
     console.error('Error fetching challenge by code:', error);
