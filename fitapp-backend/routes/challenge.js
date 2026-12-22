@@ -5,6 +5,7 @@ const router = express.Router();
 const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
 const ChatMessage = require('../models/ChatMessage');
+const SourceLock = require('../models/SourceLock');
 const FitnessHistory = require('../models/FitnessHistory');
 const User = require('../models/User');
 const requireSelf = require('../middleware/requireSelf');
@@ -366,7 +367,10 @@ router.get('/:challengeId', requireParticipant, (req, res) => {
 // Participants carry their Challenge's Scoring Mode, and in Points v2 their Source
 // Lock. Only possible before the start, so there are no scores to keep.
 async function switchScoringMode(challenge) {
-  const participants = await ChallengeParticipant.find({ challengeId: challenge._id.toString() }).select('userId').lean();
+  const challengeId = challenge._id.toString();
+  // Locks kept for people who left belong to the old mode: everyone's lock starts afresh.
+  await SourceLock.deleteMany({ challengeId });
+  const participants = await ChallengeParticipant.find({ challengeId }).select('userId').lean();
   for (const { _id, userId } of participants) {
     const update = { $set: { points: 0, stepGoalPoints: 0, weightLossPoints: 0, stepGoalDaysAchieved: 0 } };
     // Each mode sets Starting Weight by its own rule once the Challenge starts.

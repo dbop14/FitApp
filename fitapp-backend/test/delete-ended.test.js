@@ -9,6 +9,7 @@ const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
 const ChatMessage = require('../models/ChatMessage');
 const FitnessHistory = require('../models/FitnessHistory');
+const SourceLock = require('../models/SourceLock');
 const User = require('../models/User');
 
 const day = (n) => ymd(daysFromToday(n));
@@ -36,6 +37,7 @@ beforeEach(async () => {
   for (const [name, [scoringMode, startDate, endDate]] of Object.entries(dates)) {
     const c = await Challenge.create({ name, scoringMode, startDate, endDate, challengeCode: `CODE-${name}`, matrixRoomId: '!room' });
     await ChallengeParticipant.create({ challengeId: c._id.toString(), userId: 'ann', points: 5 });
+    await SourceLock.create({ challengeId: c._id.toString(), userId: 'left', lockedSource: 'whoop' });
     await ChatMessage.create([1, 2].map((n) => ({ challengeId: c._id.toString(), sender: 'ann', message: `m${n}` })));
   }
 });
@@ -68,7 +70,7 @@ test('with doDelete it deletes only them, with their Participants and chat', asy
   const after = await dump();
   assert.deepEqual(names(after.challenges), [...KEPT].sort());
   const gone = new Set(before.challenges.filter((c) => ENDED.includes(c.name)).map((c) => c._id.toString()));
-  for (const collection of ['challengeparticipants', 'chatmessages']) {
+  for (const collection of ['challengeparticipants', 'chatmessages', 'sourcelocks']) {
     assert.deepEqual(after[collection], before[collection].filter((r) => !gone.has(r.challengeId)), collection);
   }
   assert.deepEqual(after.challenges, before.challenges.filter((c) => !gone.has(c._id.toString())));

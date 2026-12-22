@@ -70,6 +70,14 @@ ChallengeParticipantSchema.pre('save', async function () {
   }
 });
 
+// Leaving keeps the lock, so rejoining can't reset it. Covers findByIdAndDelete, which
+// every route and script that removes one Participant uses. Deleting a whole Challenge
+// uses deleteMany and removes the kept locks too.
+ChallengeParticipantSchema.pre('findOneAndDelete', async function () {
+  const participant = await this.model.findOne(this.getFilter()).lean();
+  if (participant) await require('../services/health/sourceLock').keepLockAfterLeaving(participant);
+});
+
 // Joining a v2 challenge locks the participant's data source (see
 // services/health/sourceLock.js). Done here so every join path gets it.
 ChallengeParticipantSchema.pre('save', async function () {
@@ -81,7 +89,8 @@ ChallengeParticipantSchema.pre('save', async function () {
   const user = await User.findOne({ googleId: this.userId }).select('dataSource oauthType').lean();
   if (!user) return;
   this.scoringMode = 'v2';
-  this.lockedSource = require('../services/health/sourceLock').sourceToLock(user);
+  const { keptLock, sourceToLock } = require('../services/health/sourceLock');
+  this.lockedSource = (await keptLock(this.challengeId, this.userId)) || sourceToLock(user);
 });
 
 // Add unique compound index to prevent duplicate participants
