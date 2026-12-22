@@ -74,4 +74,9 @@ function isPastOfficialAt(challenge, now = new Date()) {
   return Boolean(at) && now >= at;
 }
 
-module.exports = { toYmd, challengeDay, hasStarted, isOver, officialAt, isPastOfficialAt };
+// Nothing but the freeze itself (freezeResult.js) may change these scores.
+function scoresAreClosed(challenge, now = new Date()) {
+  return Boolean(challenge.officialResultAt) || isPastOfficialAt(challenge, now);
+}
+
+module.exports = { toYmd, challengeDay, addDays, hasStarted, isOver, officialAt, isPastOfficialAt, scoresAreClosed };

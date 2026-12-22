@@ -1,7 +1,8 @@
 // What a Challenge Admin may change, and when. Pure.
 // Once a Challenge has started its rules are fixed: only the name, photo and bot
-// can change, and the end date can only move later.
-const { challengeDay, hasStarted, toYmd } = require('./scoring/officialResult');
+// can change, and the end date can only move later. After the last day the end date
+// is fixed too, so a Completed Challenge can't be reopened.
+const { challengeDay, hasStarted, isOver, toYmd } = require('./scoring/officialResult');
 
 const EDITABLE_FIELDS = ['name', 'startDate', 'endDate', 'stepGoal', 'weighInDay', 'scoringMode', 'botName', 'botAvatar'];
 const FIXED_ONCE_STARTED = ['startDate', 'stepGoal', 'weighInDay', 'scoringMode'];
@@ -27,13 +28,15 @@ const MEANING = {
 
 // The fields that cannot change at all any more, for the edit screen.
 function fixedFields(challenge, now = new Date()) {
+  if (isOver(challenge, now)) return [...FIXED_ONCE_STARTED, 'endDate'];
   return hasStarted(challenge, now) ? [...FIXED_ONCE_STARTED] : [];
 }
 
 // Check an edit. Returns { changes } to apply, or { status, error } if any part is
 // not allowed, in which case nothing should be saved.
 function checkEdit(challenge, body, now = new Date()) {
-  const started = hasStarted(challenge, now);
+  const over = isOver(challenge, now);
+  const started = over || hasStarted(challenge, now);
   const fixed = fixedFields(challenge, now);
   const changes = {};
   for (const field of EDITABLE_FIELDS) {
@@ -42,7 +45,7 @@ function checkEdit(challenge, body, now = new Date()) {
     // Sending a rule back unchanged is fine.
     if (started && MEANING[field] && MEANING[field](value) === MEANING[field](challenge[field])) continue;
     if (fixed.includes(field)) {
-      return { status: 409, error: `The ${LABELS[field]} can't change once the challenge has started` };
+      return { status: 409, error: `The ${LABELS[field]} can't change once the challenge ${over ? 'is over' : 'has started'}` };
     }
     if (VALID[field] && !VALID[field](value)) {
       return { status: 400, error: `That ${LABELS[field]} is not valid` };

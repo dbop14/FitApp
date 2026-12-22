@@ -5,7 +5,7 @@ const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const FitnessHistory = require('../../models/FitnessHistory');
 const SCORING_V2 = require('../../config/scoringV2');
 const { scoreChallengeV2, dayNumber, fromDayNumber } = require('./scoreChallengeV2');
-const { toYmd } = require('./officialResult');
+const { toYmd, scoresAreClosed } = require('./officialResult');
 
 const APP_TIMEZONE = () => process.env.APP_TIMEZONE || 'America/New_York';
 
@@ -71,7 +71,7 @@ async function scoreParticipant(challenge, participant, asOf = new Date()) {
   return scoreChallengeV2(days, weighIns, config);
 }
 
-const FIELD_MAP = (r) => ({
+const scoreFields = (r) => ({
   scoringMode: 'v2',
   stepPoints: r.categories.steps,
   goalBonusPoints: r.categories.goalBonus,
@@ -86,7 +86,7 @@ const FIELD_MAP = (r) => ({
 // Score and store one participant. Returns the engine result.
 async function recountV2Participant(challenge, participant, asOf = new Date()) {
   const result = await scoreParticipant(challenge, participant, asOf);
-  const fields = FIELD_MAP(result);
+  const fields = scoreFields(result);
   // Participants who joined before source locking existed get locked now.
   if (!participant.lockedSource) {
     const User = require('../../models/User');
@@ -103,9 +103,10 @@ async function recountV2Participant(challenge, participant, asOf = new Date()) {
   return result;
 }
 
-// Score every participant of a v2 challenge. Returns [{ participant, result }].
+// Score every participant of a v2 challenge. Returns [{ participant, result }], or
+// nothing once the result is due: from then on only freezeResult.js scores it.
 async function recountV2Challenge(challenge, { asOf = new Date() } = {}) {
-  if (!isV2(challenge)) return [];
+  if (!isV2(challenge) || scoresAreClosed(challenge, asOf)) return [];
   const participants = await ChallengeParticipant.find({ challengeId: challenge._id.toString() });
   const out = [];
   for (const participant of participants) {
@@ -145,6 +146,8 @@ async function finalizeV2Days(challenges, { asOf = new Date() } = {}) {
 module.exports = {
   isV2,
   scoreParticipant,
+  scoreFields,
+  ymdToLocalDate,
   recountV2Participant,
   recountV2Challenge,
   finalizeV2Days,
