@@ -39,7 +39,7 @@ test('a single Classic Winner, with the breakdown', () => {
 test('a single Points v2 Winner, with all six categories', () => {
   const [a] = due(v2());
   assert.match(a.message, /winner of Winter is Ann with 251\.4 total points/);
-  for (const line of ['Steps: 180.2', 'Daily goal bonus: 30', 'Effort: 21.2', 'Strength: 8', 'Weekly bonus: 10', 'Weight loss: 2']) assert.ok(a.message.includes(`- ${line}`), line);
+  for (const line of ['Steps: 180.2', 'Daily goal bonus: 30', 'Effort Points: 21.2', 'Strength: 8', 'Weekly bonus: 10', 'Weight loss: 2']) assert.ok(a.message.includes(`- ${line}`), line);
 });
 
 for (const [mode, result] of [['Classic', classic], ['Points v2', v2]]) {

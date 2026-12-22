@@ -263,7 +263,7 @@ function awaitingWinner(challenges, { posted, since, now, timeZone }) {
 
 const BREAKDOWN_LABELS = {
   classic: { steps: 'Step Goal Points', weightLoss: 'Weight Loss Points' },
-  v2: { steps: 'Steps', goalBonus: 'Daily goal bonus', effort: 'Effort', strength: 'Strength', weekly: 'Weekly bonus', weightLoss: 'Weight loss' },
+  v2: { steps: 'Steps', goalBonus: 'Daily goal bonus', effort: 'Effort Points', strength: 'Strength', weekly: 'Weekly bonus', weightLoss: 'Weight loss' },
 };
 
 function winnerAnnouncement(challenge, result) {
