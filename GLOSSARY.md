@@ -24,7 +24,7 @@ _Avoid_: Admin (unqualified)
 ### Challenges and scoring
 
 **Challenge**:
-A competition between Participants with a start date, an end date, a Step Goal, a Weigh-in Day and one Scoring Mode.
+A competition between Participants with a start date, an end date, a Step Goal, a Weigh-in Day and one Scoring Mode. It runs for whole days, from the start of its first day to the end of its last.
 _Avoid_: Competition, contest
 
 **Challenge Code**:
@@ -39,7 +39,7 @@ A Challenge that is running now.
 _Avoid_: Using this for the Challenge on screen
 
 **Completed Challenge**:
-A Challenge that has ended.
+A Challenge whose last day is over. It cannot be reopened.
 _Avoid_: Past challenge
 
 **Selected Challenge**:
@@ -66,7 +66,7 @@ _Avoid_: Effort Points (for the raw number)
 The leaderboard points a Participant earns from Effort, up to a daily cap. 80 Effort earns 8 Effort Points.
 
 **Weight-loss Points**:
-Points earned from the percentage of Starting Weight lost, updated throughout the Challenge in both Scoring Modes.
+Points earned from the percentage of Starting Weight lost, updated throughout the Challenge in both Scoring Modes. Points v2 measures to the newest Weigh-in, Classic to the newest Weight Reading; newest means by the day it was recorded for, not when it was entered.
 
 **Provisional Day**:
 A day in a Points v2 Challenge whose activity can still change as late data arrives.
@@ -78,7 +78,11 @@ A day in a Points v2 Challenge whose steps and activity are locked and can no lo
 The final standings of a Challenge, after which scores no longer change. Points v2 reaches it 48 hours after the last day ends, whatever data is missing; Classic reaches it when the Challenge ends.
 
 **Winner**:
-Every Participant at rank 1 in the Official Result, so tied Participants share the win.
+Every Participant at rank 1 in the Official Result, so tied Participants share the win. If the top score is 0, there is no Winner.
+
+**Announcement**:
+A message the bot posts to a Challenge's chat on its own, such as a weigh-in reminder or the Winner. The Winner is announced once per Challenge.
+_Avoid_: Notification (for the chat message itself)
 
 ### Weight
 
