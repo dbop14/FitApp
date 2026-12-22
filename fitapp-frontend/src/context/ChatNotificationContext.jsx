@@ -229,13 +229,16 @@ export const ChatNotificationProvider = ({ children }) => {
   }, []);
 
 
-  // Check for new messages
+  // Check for new messages. The in-progress guard is a ref: as a dependency it would
+  // rebuild this callback after every check, and the polling effect would then check again at once.
+  const isCheckingRef = useRef(false);
   const checkForNewMessages = useCallback(async (challengeId) => {
-    if (!challengeId || isChecking || !user?.sub) {
+    if (!challengeId || isCheckingRef.current || !user?.sub) {
       return;
     }
 
     try {
+      isCheckingRef.current = true;
       setIsChecking(true);
       const result = await chatService.checkForNewMessages(challengeId);
       
@@ -321,9 +324,10 @@ export const ChatNotificationProvider = ({ children }) => {
     } catch (error) {
       console.warn('Failed to check for new messages:', error);
     } finally {
+      isCheckingRef.current = false;
       setIsChecking(false);
     }
-  }, [isChecking, preferences.pushNotifications, showDesktopNotification, getNotificationMessage, user?.sub]);
+  }, [preferences.pushNotifications, showDesktopNotification, getNotificationMessage, user?.sub]);
 
   // Mark notification as read
   const markAsRead = useCallback((notificationId) => {

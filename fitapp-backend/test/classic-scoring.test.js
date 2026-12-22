@@ -88,7 +88,8 @@ test('23:55 backfill recount: step days plus % of starting weight lost, rounded'
   const { challenge, participant } = await seedClassic({ startingWeight: 200, steps: [11000, 3000, 10500] });
   // Latest weight reading anywhere in history: 190.5 lbs = 4.75% lost -> 5 points.
   await FitnessHistory.findOneAndUpdate({ userId: 'user-a', date: daysFromToday(-1) }, { weight: 190.5 });
-  await FitnessHistory.create({ userId: 'user-a', date: daysFromToday(-3), weight: 199 });
+  // seedClassic already made this day's row, and there is only one row per User per day.
+  await FitnessHistory.findOneAndUpdate({ userId: 'user-a', date: daysFromToday(-3) }, { weight: 199 });
 
   await recalcStepPointsForParticipant(participant, challenge);
 

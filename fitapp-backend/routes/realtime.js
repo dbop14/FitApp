@@ -2,8 +2,7 @@ const express = require('express')
 const router = express.Router()
 const User = require('../models/User')
 const ChallengeParticipant = require('../models/ChallengeParticipant')
-const jwt = require('jsonwebtoken')
-const { getJwtSecret } = require('../config/auth')
+const { verifySignInToken } = require('../config/auth')
 
 // Store active SSE connections
 const activeConnections = new Map()
@@ -11,7 +10,7 @@ const activeConnections = new Map()
 // Helper function to verify JWT token
 const verifyToken = (token) => {
   try {
-    return jwt.verify(token, getJwtSecret())
+    return verifySignInToken(token)
   } catch (error) {
     return null
   }

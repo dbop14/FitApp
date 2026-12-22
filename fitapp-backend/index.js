@@ -61,7 +61,7 @@ const authenticateJWT = require('./middleware/auth');
 const requireAdmin = require('./middleware/requireAdmin');
 const requireSelf = require('./middleware/requireSelf');
 const { requireUser, requireParticipant } = require('./middleware/challengeAccess');
-const { getJwtSecret, jwtSecretIsPlaceholder, TOKEN_REISSUE_MAX_AGE_DAYS } = require('./config/auth');
+const { getJwtSecret, verifySignInToken, jwtSecretIsPlaceholder, TOKEN_REISSUE_MAX_AGE_DAYS } = require('./config/auth');
 
 // Startup side effects (DB connection, cron jobs, listening) only run when this
 // file is executed directly, so tests can require the app without them.
@@ -466,7 +466,7 @@ app.post('/api/auth/token', async (req, res) => {
 
   let claims;
   try {
-    claims = jwt.verify(presented, getJwtSecret(), { ignoreExpiration: true });
+    claims = verifySignInToken(presented, { ignoreExpiration: true });
   } catch (err) {
     return res.status(401).json({ error: 'Sign in again', needsReauth: true });
   }
