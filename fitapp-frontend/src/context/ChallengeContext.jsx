@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 import { getApiUrl } from '../utils/apiService'
+import { isChallengeOver } from '../utils/challengeDays'
 
 const ChallengeContext = createContext()
 
@@ -41,10 +42,7 @@ export const ChallengeProvider = ({ children }) => {
         }
         
         // Check if challenge is active (not completed)
-        const now = new Date()
-        const isActive = !validChallenge.endDate || new Date(validChallenge.endDate) >= now
-        
-        return isActive && validChallenge
+        return !isChallengeOver(validChallenge) && validChallenge
       }
       return false
     } catch (error) {

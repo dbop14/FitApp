@@ -197,7 +197,6 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
         }
 
         detailsUpdated = true
-        console.log('✅ Challenge details updated')
       }
 
       // Then, upload photo if one was selected

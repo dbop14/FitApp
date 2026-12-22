@@ -6,6 +6,7 @@ const fixtures = require('./fixtures/google-health');
 const User = require('../models/User');
 const FitnessHistory = require('../models/FitnessHistory');
 const googleHealth = require('../services/health/googleHealth');
+const { startOfDay } = require('../services/scoring/officialResult');
 const health = require('../services/health');
 const { signState } = require('../utils/googleHealthAuth');
 
@@ -294,8 +295,8 @@ test('PUT /api/user/max-heart-rate sets, validates and clears the signed-in user
 });
 
 test('history days are stored at APP_TIMEZONE midnight whatever the process timezone', () => {
-  assert.equal(health.ymdToLocalDate('2026-11-09').toISOString(), '2026-11-09T05:00:00.000Z'); // EST
-  assert.equal(health.ymdToLocalDate('2026-07-04').toISOString(), '2026-07-04T04:00:00.000Z'); // EDT
-  assert.equal(health.ymdToLocalDate('2026-11-01').toISOString(), '2026-11-01T04:00:00.000Z'); // DST ends that night
-  assert.equal(health.ymdToLocalDate('2026-03-08').toISOString(), '2026-03-08T05:00:00.000Z'); // DST starts that night
+  assert.equal(startOfDay('2026-11-09').toISOString(), '2026-11-09T05:00:00.000Z'); // EST
+  assert.equal(startOfDay('2026-07-04').toISOString(), '2026-07-04T04:00:00.000Z'); // EDT
+  assert.equal(startOfDay('2026-11-01').toISOString(), '2026-11-01T04:00:00.000Z'); // DST ends that night
+  assert.equal(startOfDay('2026-03-08').toISOString(), '2026-03-08T05:00:00.000Z'); // DST starts that night
 });

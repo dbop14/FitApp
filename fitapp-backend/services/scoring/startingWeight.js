@@ -9,8 +9,8 @@
 // first Weigh-in by hand.
 
 const FitnessHistory = require('../../models/FitnessHistory');
-const { challengeDay, scoresAreClosed, toYmd } = require('./officialResult');
-const { isOnWeighInDay, ymdToLocalDate } = require('./recountV2');
+const { startOfDay, challengeDay, scoresAreClosed, toYmd } = require('./officialResult');
+const { isOnWeighInDay } = require('./recountV2');
 
 const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -35,7 +35,7 @@ async function findFirstWeighIn(challenge, userId, asOf) {
   if (!start) return null;
   const today = toYmd(asOf);
   const rows = await FitnessHistory.find({
-    userId, weight: { $gt: 0 }, date: { $gte: ymdToLocalDate(start) },
+    userId, weight: { $gt: 0 }, date: { $gte: startOfDay(start) },
   }).sort({ date: 1 }).select('date weight').lean();
   for (const row of rows) {
     const date = toYmd(row.date);

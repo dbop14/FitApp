@@ -682,39 +682,26 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
 
     console.log(`✅ Updated weight for participant ${userId} in challenge ${challengeId}: ${weightValue} lbs`);
 
-    // Send bot notification to all users about the weigh-in
-    try {
-      if (challenge.matrixRoomId && !notCounted) {
-        // Create notification message (userName already retrieved above)
-        const botName = challenge.botName || 'Fitness Motivator';
+    // Tell the Challenge about the weigh-in: the app's chat first, then Matrix if it has a room (ADR-0005)
+    if (!notCounted) {
+      try {
         const notificationMessage = `${userName} has weighed in`;
-        
-        // Send message to Matrix room
-        const client = await initializeMatrixClient();
-        if (client) {
-          const content = {
-            msgtype: 'm.text',
-            body: notificationMessage,
-          };
-          await client.sendEvent(challenge.matrixRoomId, 'm.room.message', content);
-          console.log(`✅ Sent weigh-in notification to Matrix room: ${notificationMessage}`);
-        }
-        
-        // Also save to MongoDB so it appears in the app chat
-        const chatMessage = new ChatMessage({
+        await ChatMessage.create({
           challengeId: challengeId.toString(),
-          sender: botName,
+          sender: challenge.botName || 'Fitness Motivator',
           message: notificationMessage,
           isBot: true,
           isSystem: false,
           timestamp: new Date()
         });
-        await chatMessage.save();
-        console.log(`✅ Saved weigh-in notification to MongoDB`);
+        const client = challenge.matrixRoomId ? await initializeMatrixClient() : null;
+        if (client) {
+          await client.sendEvent(challenge.matrixRoomId, 'm.room.message', { msgtype: 'm.text', body: notificationMessage });
+        }
+      } catch (notificationError) {
+        // Don't fail the weight update if notification fails
+        console.error('⚠️ Error sending weigh-in notification:', notificationError.message);
       }
-    } catch (notificationError) {
-      // Don't fail the weight update if notification fails
-      console.error('⚠️ Error sending weigh-in notification:', notificationError.message);
     }
 
     const responseData = {

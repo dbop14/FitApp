@@ -41,7 +41,10 @@ function zoneOffset(ms) {
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - ms;
 }
 
-// The instant a calendar day begins in APP_TIMEZONE.
+// The instant a calendar day begins in APP_TIMEZONE. This is what
+// FitnessHistory.normalizeDate stores when the process runs in that timezone
+// (index.js sets it), but it doesn't depend on the process, so a script that
+// forgets TZ reads and writes the same days.
 function startOfDay(ymd) {
   const utcMidnight = Date.parse(`${ymd}T00:00:00Z`);
   const guess = utcMidnight - zoneOffset(utcMidnight);
@@ -79,4 +82,4 @@ function scoresAreClosed(challenge, now = new Date()) {
   return Boolean(challenge.officialResultAt) || isPastOfficialAt(challenge, now);
 }
 
-module.exports = { toYmd, challengeDay, addDays, hasStarted, isOver, officialAt, isPastOfficialAt, scoresAreClosed };
+module.exports = { toYmd, startOfDay, challengeDay, addDays, hasStarted, isOver, officialAt, isPastOfficialAt, scoresAreClosed };
