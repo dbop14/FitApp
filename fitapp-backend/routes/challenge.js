@@ -14,6 +14,9 @@ const sdk = require('matrix-js-sdk');
 const upload = require('../middleware/upload');
 const { isV2, toYmd } = require('../services/scoring/recountV2');
 const { applyStartingWeight, whyNotCounted } = require('../services/scoring/startingWeight');
+const { checkEdit, fixedFields } = require('../services/challengeRules');
+const deleteChallenge = require('../services/deleteChallenge');
+const { sourceToLock } = require('../services/health/sourceLock');
 
 // Matrix client for creating rooms - will be authenticated on first use
 let matrixClient = null;
@@ -125,6 +128,7 @@ router.post('/', async (req, res) => {
       botAvatar: botAvatar || '', // the app shows a bot icon when no image URL is set
       scoringMode: scoringMode === 'v2' ? 'v2' : 'classic',
       weighInDay: weighInDay || 'monday',
+      autoFreeze: true,
       photo: photo || null // Add challenge photo
     });
 
@@ -355,12 +359,33 @@ router.get('/code/:code', async (req, res) => {
   }
 });
 
-// Get challenge by ID
+// Get challenge by ID. fixedFields lists what its Challenge Admin can no longer change.
 router.get('/:challengeId', requireParticipant, (req, res) => {
-  res.json(req.challenge);
+  res.json({ ...req.challenge.toJSON(), fixedFields: fixedFields(req.challenge) });
 });
 
-const EDITABLE_FIELDS = ['name', 'startDate', 'endDate', 'stepGoal', 'botName', 'botAvatar'];
+// Participants carry their Challenge's Scoring Mode, and in Points v2 their Source
+// Lock. Only possible before the start, so there are no scores to keep.
+async function switchScoringMode(challenge) {
+  const challengeId = challenge._id.toString();
+  // Locks kept for people who left belong to the old mode: everyone's lock starts afresh.
+  await SourceLock.deleteMany({ challengeId });
+  const participants = await ChallengeParticipant.find({ challengeId }).select('userId').lean();
+  for (const { _id, userId } of participants) {
+    const update = { $set: { points: 0, stepGoalPoints: 0, weightLossPoints: 0, stepGoalDaysAchieved: 0 } };
+    // Each mode sets Starting Weight by its own rule once the Challenge starts.
+    update.$unset = { startingWeight: 1, startingWeightDate: 1 };
+    if (challenge.scoringMode === 'v2') {
+      const user = await User.findOne({ googleId: userId }).select('dataSource oauthType').lean();
+      update.$set.scoringMode = 'v2';
+      if (user) update.$set.lockedSource = sourceToLock(user);
+    } else {
+      for (const f of ['scoringMode', 'lockedSource', 'stepPoints', 'goalBonusPoints', 'effortPoints',
+        'strengthPoints', 'weeklyPoints', 'totalPoints', 'v2ScoredAt']) update.$unset[f] = 1;
+    }
+    await ChallengeParticipant.updateOne({ _id }, update);
+  }
+}
 
 // Update a challenge, or delete it with { _delete: true }
 router.put('/:challengeId', requireChallengeAdmin, async (req, res) => {
@@ -368,19 +393,18 @@ router.put('/:challengeId', requireChallengeAdmin, async (req, res) => {
   const challengeId = challenge._id.toString();
   try {
     if (req.body._delete) {
-      const participants = await ChallengeParticipant.deleteMany({ challengeId });
-      const messages = await ChatMessage.deleteMany({ challengeId });
-      await SourceLock.deleteMany({ challengeId });
-      await Challenge.findByIdAndDelete(challengeId);
-      console.log(`🗑️ Deleted challenge "${challenge.name}" (${challengeId}): ${participants.deletedCount} participants, ${messages.deletedCount} messages`);
+      const deleted = await deleteChallenge(challengeId);
+      console.log(`🗑️ Deleted challenge "${challenge.name}" (${challengeId}): ${deleted.participants} participants, ${deleted.messages} messages`);
       if (challenge.matrixRoomId) leaveMatrixRoom(challenge.matrixRoomId); // best effort, not awaited
       return res.json({ message: 'Challenge deleted successfully', deleted: true });
     }
 
-    for (const field of EDITABLE_FIELDS) {
-      if (req.body[field] !== undefined) challenge[field] = req.body[field];
-    }
+    const { changes, status, error } = checkEdit(challenge, req.body);
+    if (error) return res.status(status).json({ error });
+    challenge.set(changes);
+    const modeChanged = challenge.isModified('scoringMode');
     await challenge.save();
+    if (modeChanged) await switchScoringMode(challenge);
     res.json({ message: 'Challenge updated successfully', challenge });
   } catch (error) {
     console.error('Error updating challenge:', error);

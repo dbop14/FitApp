@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and stays in place if someone leaves and rejoins.
 - Points v2: Starting Weight comes only from a Participant's first Weigh-in. A weight from another
   day is still saved, and the app says that it won't count. Classic is unchanged.
+- Scores freeze at the Official Result: when a Classic challenge ends, and 48 hours later for Points v2.
+  After a challenge's last day its dates can't change either.
+- A challenge's rules are fixed once it starts: the step goal, start date, weigh-in day and scoring mode
+  can't change, and the end date can only move later. Before that, all of them can now be edited in the
+  app. The "End" button, which never saved anything, is gone.
 - New app shell: bottom tab bar on phones, icon rail on tablets, full sidebar on desktop
 - Sticky blue-gradient page headers; gradients used as accents (headers, steps hero, chat cards)
 - Card-based layouts redesigned for phone, tablet and desktop (multi-column grids on larger screens)

@@ -48,9 +48,11 @@ const V2Breakdown = ({ participant }) => {
             {t?.provisional && <span className="chip chip-warning">Provisional</span>}
           </span>
         )}
-        <span>
-          Weekly bonus earned {weeksEarned} {weeksEarned === 1 ? 'week' : 'weeks'}.
-        </span>
+        {participant.weeks?.length > 0 && (
+          <span>
+            Weekly bonus earned {weeksEarned} {weeksEarned === 1 ? 'week' : 'weeks'}.
+          </span>
+        )}
       </p>
     </div>
   )

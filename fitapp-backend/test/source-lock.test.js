@@ -10,6 +10,7 @@ const SourceLock = require('../models/SourceLock');
 const FitnessHistory = require('../models/FitnessHistory');
 const sourceLock = require('../services/health/sourceLock');
 const v2Jobs = require('../services/scoring/v2Jobs');
+const { freezeDueResults } = require('../services/scoring/freezeResult');
 const { recountV2Challenge } = require('../services/scoring/recountV2');
 
 let app;
@@ -244,6 +245,37 @@ test('deleting the Challenge removes kept locks; Classic never keeps one', async
   await User.deleteMany({});
   await leave(await joinedChallenge({ dataSource: 'google-health' }, 'classic'), 'u1');
   assert.equal(await SourceLock.countDocuments({}), 0);
+});
+
+test('switching the Scoring Mode before the start drops kept locks', async () => {
+  const c = await joinedChallenge({ dataSource: 'google-health' });
+  await Challenge.updateOne({ _id: c._id }, { startDate: ymd(daysFromToday(3)) });
+  const setMode = (scoringMode) => fetch(`${app.base}/api/challenge/${c._id}`, { method: 'PUT', headers: auth('admin'), body: JSON.stringify({ scoringMode }) });
+  await leave(c, 'u1');
+  assert.equal(await SourceLock.countDocuments({}), 1);
+  assert.equal((await setMode('classic')).status, 200);
+  assert.equal(await SourceLock.countDocuments({}), 0);
+  assert.equal((await switchTo('u1', 'whoop')).status, 200, 'no lock in Classic');
+  assert.equal((await setMode('v2')).status, 200);
+  await rejoin(c, 'u1');
+  assert.equal(await lockOf(), 'whoop', 'not the source from before the switch');
+});
+
+test('someone who left is not in the freeze, the standings or the Winners', async () => {
+  const c = await joinedChallenge({ dataSource: 'google-health' });
+  await User.create({ googleId: 'u2', name: 'B', dataSource: 'google-health' });
+  await join(c, 'u2');
+  await FitnessHistory.create({ userId: 'u1', date: daysFromToday(-5), steps: 12000, source: 'google-health' });
+  await FitnessHistory.create({ userId: 'u2', date: daysFromToday(-5), steps: 5000, source: 'google-health' });
+  await leave(c, 'u1');
+  await Challenge.updateOne({ _id: c._id }, { endDate: ymd(daysFromToday(-3)), autoFreeze: true });
+  await freezeDueResults();
+  const s = await (await fetch(`${app.base}/api/leaderboard/${c._id}/standings`, { headers: auth('u2') })).json();
+  assert.equal(s.official, true);
+  assert.deepEqual(s.standings.map((r) => [r.userId, r.points]), [['u2', 5]]);
+  assert.deepEqual(s.winners, ['u2']);
+  assert.equal(await ChallengeParticipant.countDocuments({ userId: 'u1' }), 0);
+  assert.equal((await switchTo('u1', 'whoop')).status, 200, 'the kept lock ended with the result');
 });
 
 // --- jobs ------------------------------------------------------------------------

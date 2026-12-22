@@ -10,10 +10,8 @@
 const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const Challenge = require('../../models/Challenge');
 const SourceLock = require('../../models/SourceLock');
-const { FINALIZE_AFTER_HOURS } = require('../../config/scoringV2');
-const { dayNumber } = require('../scoring/scoreChallengeV2');
 const { getHealthSourceName } = require('./index');
-const { toYmd } = require('../scoring/recountV2');
+const { isPastOfficialAt } = require('../scoring/officialResult');
 
 // Legacy sources may move once to Google Health. Someone with no source yet may
 // connect either new source once.
@@ -21,13 +19,6 @@ const UPGRADES = { fitbit: ['google-health'], 'google-fit': ['google-health'], n
 
 const LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', none: 'no source' };
 const sourceLabel = (s) => LABELS[s] || s;
-
-// Is a v2 result official: have FINALIZE_AFTER_HOURS passed since the last day ended?
-// Counted in calendar days in APP_TIMEZONE, so a clock change doesn't move it.
-function isResultOfficial(challenge, now = new Date()) {
-  if (!challenge.endDate) return false;
-  return dayNumber(toYmd(now)) - dayNumber(String(challenge.endDate).slice(0, 10)) > FINALIZE_AFTER_HOURS / 24;
-}
 
 // v2 challenges this user is locked into whose result is not official yet, including
 // ones not started yet and ones they have left.
@@ -45,7 +36,7 @@ async function getActiveLocks(googleId, now = new Date()) {
   for (const p of parts) {
     const c = byId.get(String(p.challengeId));
     if (!c || c.scoringMode !== 'v2') continue;
-    if (isResultOfficial(c, now)) continue;
+    if (isPastOfficialAt(c, now)) continue;
     locks.push({ challengeId: String(c._id), challengeName: c.name, lockedSource: p.lockedSource });
   }
   return locks;
@@ -112,4 +103,4 @@ async function keptLock(challengeId, userId) {
   return kept ? kept.lockedSource : null;
 }
 
-module.exports = { keepLockAfterLeaving, keptLock, isResultOfficial, getActiveLocks, checkSwitch, moveLocks, isLockedTo, sourceToLock, sourceLabel, UPGRADES };
+module.exports = { keepLockAfterLeaving, keptLock, getActiveLocks, checkSwitch, moveLocks, isLockedTo, sourceToLock, sourceLabel, UPGRADES };

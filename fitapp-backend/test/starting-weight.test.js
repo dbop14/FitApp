@@ -8,6 +8,7 @@ const ChallengeParticipant = require('../models/ChallengeParticipant');
 const ChatMessage = require('../models/ChatMessage');
 const FitnessHistory = require('../models/FitnessHistory');
 const User = require('../models/User');
+const { freezeDueResults } = require('../services/scoring/freezeResult');
 const { recountV2Challenge } = require('../services/scoring/recountV2');
 const { checkStartingWeights } = require('../scripts/checkStartingWeights');
 
@@ -101,6 +102,60 @@ test('a finished Challenge does not gain a Starting Weight once its result is of
   };
   assert.equal(await at(-3), null);
   assert.equal(await at(-2), 200, 'still open for late data');
+});
+
+// Ended three days ago, so the result is due now. The last day is a Weigh-in Day.
+const due = (participant) => seed({ start: -16, weighInOffset: -3, endDate: ymd(daysFromToday(-3)), autoFreeze: true, participant });
+
+test('a first Weigh-in on the last day counts in the final count', async () => {
+  const c = await due();
+  await history(-4, 210); // not a Weigh-in
+  await history(-3, 200);
+  await freezeDueResults();
+  const p = await stored();
+  assert.deepEqual([p.startingWeight, p.startingWeightDate, p.finalWeight, p.weightLossPoints], [200, ymd(daysFromToday(-3)), 200, 0]);
+  assert.ok((await Challenge.findById(c._id)).officialResultAt);
+});
+
+test('the final count finds a first Weigh-in no recount had seen, and scores from it', async () => {
+  await due();
+  await history(-10, 200);
+  await history(-3, 196);
+  await freezeDueResults();
+  const p = await stored();
+  assert.deepEqual([p.startingWeight, p.finalWeight, p.weightLossPoints, p.points], [200, 196, 30, 30]); // 1.5% counts in two weeks
+});
+
+test('after the freeze a Weigh-in changes neither Starting Weight nor its date, and the app says so', async () => {
+  const c = await due();
+  await history(-3, 200);
+  await freezeDueResults();
+  const frozen = await stored();
+  const res = await enter(c, -10, 230); // an earlier Weigh-in, entered too late
+  assert.match(res.notCounted, /scores are final/);
+  assert.equal(res.participant.startingWeight, 200);
+  await recountV2Challenge(await Challenge.findById(c._id));
+  await checkStartingWeights({ apply: true, log: () => {} });
+  const p = await stored();
+  for (const f of ['startingWeight', 'startingWeightDate', 'finalWeight', 'points']) assert.equal(p[f], frozen[f], f);
+  assert.equal((await FitnessHistory.findOne({ userId: 'u1', date: daysFromToday(-10) })).weight, 230, 'still saved');
+});
+
+test('an old Starting Weight is kept by the final count, and --apply leaves final scores alone', async () => {
+  await due({ startingWeight: 210 });
+  await history(-3, 200);
+  await checkStartingWeights({ apply: true, log: () => {} }); // due, but not frozen yet
+  await freezeDueResults();
+  const found = await checkStartingWeights({ apply: true, log: () => {} });
+  assert.deepEqual(found.map((f) => [f.stored, f.final]), [[210, true]]);
+  assert.deepEqual([(await stored()).startingWeight, (await stored()).startingWeightDate], [210, undefined]);
+});
+
+test('switching the Scoring Mode before the start clears Starting Weight', async () => {
+  const c = await seed({ mode: 'classic', start: 3, participant: { startingWeight: 210 } });
+  assert.equal((await call('PUT', `/api/challenge/${c._id}`, { scoringMode: 'v2' })).status, 200);
+  const p = await stored();
+  assert.deepEqual([p.scoringMode, p.startingWeight], ['v2', undefined]);
 });
 
 test('repairing a missing participant record does not invent a Starting Weight', async () => {

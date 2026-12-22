@@ -26,7 +26,8 @@ const ChallengeParticipantSchema = new mongoose.Schema({
   v2ScoredAt: { type: Date },
   startingWeightDate: { type: String }, // 'YYYY-MM-DD' of the Weigh-in that set startingWeight
   // Data source locked for the life of a v2 challenge (set on join).
-  lockedSource: { type: String }
+  lockedSource: { type: String },
+  finalWeight: { type: Number } // the weight behind the Official Result; lastWeight keeps following new readings
 });
 
 // Classic code paths load and save participants without knowing the scoring mode.
@@ -43,6 +44,30 @@ ChallengeParticipantSchema.pre('save', function (next) {
     }
   }
   next();
+});
+
+// Once a Challenge's result is due, only the freeze (services/scoring/freezeResult.js)
+// may write scores. Many routes and jobs save participants, so it is enforced here:
+// any other save keeps the rest of its changes but leaves these fields alone.
+const SCORE_FIELDS = [
+  'points', 'stepGoalPoints', 'weightLossPoints', 'stepGoalDaysAchieved', 'stepPoints', 'goalBonusPoints',
+  'effortPoints', 'strengthPoints', 'weeklyPoints', 'totalPoints', 'startingWeight',
+  'startingWeightDate', 'finalWeight',
+];
+ChallengeParticipantSchema.post('init', function (doc) {
+  doc.$locals.loadedScore = Object.fromEntries(SCORE_FIELDS.map((f) => [f, doc[f]]));
+});
+ChallengeParticipantSchema.pre('save', async function () {
+  if (this.isNew || this.$locals.finalScore || !this.$locals.loadedScore) return;
+  const modified = SCORE_FIELDS.filter((f) => this.isModified(f));
+  if (modified.length === 0) return;
+  const Challenge = require('./Challenge');
+  const challenge = await Challenge.findById(this.challengeId).select('endDate scoringMode officialResultAt').lean().catch(() => null);
+  if (!challenge || !require('../services/scoring/officialResult').scoresAreClosed(challenge)) return;
+  for (const f of modified) {
+    this.set(f, this.$locals.loadedScore[f]);
+    this.unmarkModified(f); // don't write it: the frozen score may be newer than what was loaded
+  }
 });
 
 // Leaving keeps the lock, so rejoining can't reset it. Covers findByIdAndDelete, which

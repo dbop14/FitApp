@@ -14,7 +14,8 @@ const ChallengeSchema = new mongoose.Schema({
   weighInDay: String,
   matrixRoomId: String,
   photo: String, // Challenge profile photo URL
-  scoringMode: { type: String, default: 'classic' } // 'classic' | 'v2' (Points v2)
+  scoringMode: { type: String, default: 'classic' }, // 'classic' | 'v2' (Points v2)
+  officialResultAt: Date // set by the backend once the scores are frozen; read-only here
 });
 
 module.exports = mongoose.model('Challenge', ChallengeSchema); 

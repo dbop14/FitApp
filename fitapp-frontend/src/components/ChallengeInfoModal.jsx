@@ -16,6 +16,23 @@ const Fact = ({ icon, label, children, className = '' }) => (
   </div>
 )
 
+const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+
+const day = (date) => (date || '').slice(0, 10)
+
+// Dates are saved with a time that is ignored; keep it as it was.
+const withDay = (date, newDay) => `${newDay}${(date || '').slice(10)}`
+
+const toEditData = (challenge) => ({
+  name: challenge?.name || '',
+  botName: challenge?.botName || '',
+  stepGoal: challenge?.stepGoal || '',
+  startDate: day(challenge?.startDate),
+  endDate: day(challenge?.endDate),
+  weighInDay: (challenge?.weighInDay || 'monday').toLowerCase(),
+  scoringMode: challenge?.scoringMode || 'classic'
+})
+
 const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
   const { user } = useContext(UserContext)
   const navigate = useNavigate()
@@ -29,9 +46,9 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
       modalRef.current.focus()
     }
   }, [isOpen])
-  const [editData, setEditData] = useState({
-    name: challenge?.name || ''
-  })
+  const [editData, setEditData] = useState(() => toEditData(challenge))
+  // The challenge as the server had it when editing began. Its fixedFields can't change any more.
+  const [saved, setSaved] = useState(challenge)
   const [selectedPhoto, setSelectedPhoto] = useState(null)
   const [photoPreview, setPhotoPreview] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
@@ -41,13 +58,49 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
   // Update editData when challenge changes
   useEffect(() => {
     if (challenge) {
-      setEditData({
-        name: challenge.name || ''
-      })
+      setEditData(toEditData(challenge))
+      setSaved(challenge)
       setSelectedPhoto(null)
       setPhotoPreview(null)
     }
   }, [challenge])
+
+  const fixedFields = saved?.fixedFields || []
+  const isFixed = (field) => fixedFields.includes(field)
+  const hasStarted = fixedFields.length > 0
+  const editField = (field) => ({
+    id: `challenge-${field}-edit`,
+    value: editData[field],
+    disabled: isFixed(field),
+    onChange: (e) => setEditData({ ...editData, [field]: e.target.value }),
+    className: 'input disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-ink-muted'
+  })
+  const editLabel = (field, text) => (
+    <label className="label flex items-center gap-1.5" htmlFor={`challenge-${field}-edit`}>
+      {text}
+      {isFixed(field) && (
+        <>
+          <Icon name="lock" className="h-3.5 w-3.5 text-ink-muted" />
+          <span className="sr-only">(fixed)</span>
+        </>
+      )}
+    </label>
+  )
+
+  // Load the latest version first: it says which fields are fixed.
+  const handleEdit = async () => {
+    try {
+      const res = await fetch(`${getApiUrl()}/api/challenge/${challenge._id}`, { headers: authHeaders() })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const latest = await res.json()
+      setSaved(latest)
+      setEditData(toEditData(latest))
+      setIsEditing(true)
+    } catch (err) {
+      console.error('❌ Could not load the challenge to edit:', err)
+      alert('Could not load the challenge. Please try again.')
+    }
+  }
 
   const handlePhotoChange = async (e) => {
     const file = e.target.files[0]
@@ -102,27 +155,37 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
 
     try {
       const apiUrl = getApiUrl()
-      let nameUpdated = false
+      let detailsUpdated = false
       let photoUpdated = false
       
-      // First, update the challenge name if it changed
-      if (editData.name !== challenge.name && editData.name.trim()) {
+      // First, update the details that changed
+      const before = toEditData(saved)
+      const changes = {}
+      for (const field of Object.keys(before)) {
+        const value = typeof editData[field] === 'string' ? editData[field].trim() : editData[field]
+        if (isFixed(field) || value === '' || value === before[field]) continue
+        if (field === 'stepGoal') changes.stepGoal = Number(value)
+        else if (field === 'startDate' || field === 'endDate') changes[field] = withDay(saved[field], value)
+        else changes[field] = value
+      }
+
+      if (Object.keys(changes).length > 0) {
         const updateResponse = await fetch(`${apiUrl}/api/challenge/${challenge._id}`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
             ...authHeaders()
           },
-          body: JSON.stringify({ name: editData.name.trim() })
+          body: JSON.stringify(changes)
         })
 
         if (!updateResponse.ok) {
           const errorData = await updateResponse.json().catch(() => ({ error: 'Failed to update challenge' }))
-          throw new Error(errorData.error || 'Failed to update challenge name')
+          throw new Error(errorData.error || 'Failed to update challenge')
         }
 
-        nameUpdated = true
-        console.log('✅ Challenge name updated')
+        detailsUpdated = true
+        console.log('✅ Challenge details updated')
       }
 
       // Then, upload photo if one was selected
@@ -154,8 +217,8 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
           console.log('✅ Photo uploaded successfully:', photoResult)
         } catch (photoError) {
           console.error('❌ Photo upload failed:', photoError)
-          if (nameUpdated) {
-            alert(`Challenge name was updated, but photo upload failed: ${photoError.message}`)
+          if (detailsUpdated) {
+            alert(`Challenge details were updated, but photo upload failed: ${photoError.message}`)
           } else {
             throw photoError
           }
@@ -163,7 +226,7 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
       }
 
       // If nothing was updated, just close the editor
-      if (!nameUpdated && !photoUpdated) {
+      if (!detailsUpdated && !photoUpdated) {
         setIsEditing(false)
         setIsSaving(false)
         return
@@ -177,10 +240,7 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
         console.log('✅ Challenge updated successfully')
       } else {
         // If fetch fails, construct updated challenge from what we know
-        const updatedChallenge = {
-          ...challenge,
-          name: editData.name.trim() || challenge.name
-        }
+        const updatedChallenge = { ...saved, ...changes }
         onUpdate(updatedChallenge)
         console.log('⚠️ Updated challenge locally (could not fetch from server)')
       }
@@ -197,20 +257,10 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
   }
 
   const handleCancel = () => {
-    setEditData({
-      name: challenge?.name || ''
-    })
+    setEditData(toEditData(saved))
     setSelectedPhoto(null)
     setPhotoPreview(null)
     setIsEditing(false)
-  }
-
-  const handleEndChallenge = () => {
-    if (window.confirm('Are you sure you want to end this challenge? This will set the end date to today.')) {
-      const today = new Date().toISOString().split('T')[0]
-      onUpdate({ ...challenge, endDate: today })
-      onClose()
-    }
   }
 
   const handleLocalCleanup = (shouldNavigate = false) => {
@@ -458,17 +508,8 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
         {isEditing ? (
           <div className="space-y-5">
             <div>
-              <label className="label" htmlFor="challenge-name-edit">
-                Challenge name
-              </label>
-              <input
-                id="challenge-name-edit"
-                type="text"
-                value={editData.name}
-                onChange={(e) => setEditData({ ...editData, name: e.target.value })}
-                className="input"
-                required
-              />
+              {editLabel('name', 'Challenge name')}
+              <input {...editField('name')} type="text" required />
             </div>
 
             <div>
@@ -517,6 +558,50 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
                 </p>
               </div>
             </div>
+
+            <div>
+              {editLabel('botName', 'Bot name')}
+              <input {...editField('botName')} type="text" required />
+            </div>
+
+            {hasStarted && (
+              <p className="flex items-start gap-2 rounded-xl bg-surface-2 px-4 py-3 text-sm text-ink-muted">
+                <Icon name="lock" className="mt-0.5 h-4 w-4 shrink-0" />
+                {isFixed('endDate')
+                  ? 'This challenge is over, so its rules and dates are fixed.'
+                  : 'This challenge has started, so its rules are fixed. The end date can only move later.'}
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                {editLabel('startDate', 'Start date')}
+                <input {...editField('startDate')} type="date" required />
+              </div>
+              <div>
+                {editLabel('endDate', 'End date')}
+                <input {...editField('endDate')} type="date" min={hasStarted ? day(saved?.endDate) : editData.startDate} required />
+              </div>
+              <div>
+                {editLabel('stepGoal', 'Daily step goal')}
+                <input {...editField('stepGoal')} type="number" inputMode="numeric" min="1" required />
+              </div>
+              <div>
+                {editLabel('weighInDay', 'Weekly weigh-in day')}
+                <select {...editField('weighInDay')}>
+                  {DAYS.map((d) => (
+                    <option key={d} value={d}>{d.charAt(0).toUpperCase() + d.slice(1)}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                {editLabel('scoringMode', 'Scoring')}
+                <select {...editField('scoringMode')}>
+                  <option value="classic">Classic</option>
+                  <option value="v2">Points v2</option>
+                </select>
+              </div>
+            </div>
           </div>
         ) : (
           <div className="space-y-3">
@@ -560,17 +645,10 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
                   <Icon name="crown" className="h-4 w-4" />
                   Admin controls
                 </h3>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <button onClick={() => setIsEditing(true)} className="btn btn-secondary">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button onClick={handleEdit} className="btn btn-secondary">
                     <Icon name="edit" className="h-4 w-4" />
                     Edit
-                  </button>
-                  <button
-                    onClick={handleEndChallenge}
-                    className="btn border border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100"
-                  >
-                    <Icon name="flag" className="h-4 w-4" />
-                    End
                   </button>
                   <button onClick={handleDeleteChallenge} className="btn btn-danger">
                     <Icon name="trash" className="h-4 w-4" />
