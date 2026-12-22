@@ -12,12 +12,12 @@ const User = require('../models/User');
 const requireSelf = require('../middleware/requireSelf');
 const { requireParticipant, requireChallengeAdmin } = require('../middleware/challengeAccess');
 const sdk = require('matrix-js-sdk');
-const upload = require('../middleware/upload');
 const { isV2, toYmd } = require('../services/scoring/recountV2');
 const { applyStartingWeight, whyNotCounted } = require('../services/scoring/startingWeight');
 const { checkEdit, fixedFields } = require('../services/challengeRules');
 const deleteChallenge = require('../services/deleteChallenge');
 const { sourceToLock } = require('../services/health/sourceLock');
+const { savePhoto } = require('../middleware/upload');
 
 // Matrix client for creating rooms - will be authenticated on first use
 let matrixClient = null;
@@ -233,91 +233,19 @@ router.post('/', async (req, res) => {
   }
 });
 
-// Upload challenge photo (Challenge Admin only, checked before the file is stored)
-router.post('/:challengeId/photo', requireChallengeAdmin, (req, res, next) => {
-  upload.single('photo')(req, res, (err) => {
-    if (err) {
-      // Handle multer errors
-      if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(400).json({ error: 'File is too large. Maximum size is 5MB.' });
-      }
-      if (err.message === 'Only image files are allowed!') {
-        return res.status(400).json({ error: 'Only image files are allowed.' });
-      }
-      return res.status(400).json({ error: err.message || 'File upload error' });
-    }
-    next();
-  });
-}, async (req, res) => {
+// Add or replace the challenge photo (Challenge Admin only, checked before the file is read)
+const setPhoto = async (req, res) => {
   try {
-    const { challengeId } = req.params;
-    
-    if (!req.file) {
-      return res.status(400).json({ error: 'No photo file provided' });
-    }
-
-    const challenge = await Challenge.findById(challengeId);
-    if (!challenge) {
-      return res.status(404).json({ error: 'Challenge not found' });
-    }
-
-    // Update challenge with photo URL
-    challenge.photo = `/uploads/challenges/${req.file.filename}`;
-    await challenge.save();
-
-    res.json({ 
-      success: true, 
-      photo: challenge.photo,
-      message: 'Photo uploaded successfully' 
-    });
+    req.challenge.photo = req.photoUrl;
+    await req.challenge.save();
+    res.json({ success: true, photo: req.photoUrl, message: 'Photo uploaded successfully' });
   } catch (error) {
-    console.error('Error uploading photo:', error);
+    console.error('Error saving photo:', error);
     res.status(500).json({ error: 'Failed to upload photo' });
   }
-});
-
-// Update challenge photo (for admin use)
-router.put('/:challengeId/photo', requireChallengeAdmin, (req, res, next) => {
-  upload.single('photo')(req, res, (err) => {
-    if (err) {
-      // Handle multer errors
-      if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(400).json({ error: 'File is too large. Maximum size is 5MB.' });
-      }
-      if (err.message === 'Only image files are allowed!') {
-        return res.status(400).json({ error: 'Only image files are allowed.' });
-      }
-      return res.status(400).json({ error: err.message || 'File upload error' });
-    }
-    next();
-  });
-}, async (req, res) => {
-  try {
-    const { challengeId } = req.params;
-    
-    if (!req.file) {
-      return res.status(400).json({ error: 'No photo file provided' });
-    }
-
-    const challenge = await Challenge.findById(challengeId);
-    if (!challenge) {
-      return res.status(404).json({ error: 'Challenge not found' });
-    }
-
-    // Update challenge with new photo URL
-    challenge.photo = `/uploads/challenges/${req.file.filename}`;
-    await challenge.save();
-
-    res.json({ 
-      success: true, 
-      photo: challenge.photo,
-      message: 'Photo updated successfully' 
-    });
-  } catch (error) {
-    console.error('Error updating photo:', error);
-    res.status(500).json({ error: 'Failed to update photo' });
-  }
-});
+};
+router.post('/:challengeId/photo', requireChallengeAdmin, savePhoto, setPhoto);
+router.put('/:challengeId/photo', requireChallengeAdmin, savePhoto, setPhoto);
 
 // Delete challenge photo
 router.delete('/:challengeId/photo', requireChallengeAdmin, async (req, res) => {

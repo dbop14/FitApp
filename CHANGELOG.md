@@ -11,9 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Challenges are private: every challenge, leaderboard and chat route checks who is signed in, and
   only Participants can see a Challenge. Joining needs the Challenge Code. Public challenges are gone.
 - The token in a Google Health connect link no longer works as a sign-in.
+- Challenge photos must really be JPG, PNG, GIF or WebP images; the file's name and label are ignored.
 
 ### Fixed
 - The app checks for new chat messages every 10 seconds again, not over 100 times a second.
+- Challenge photos upload on a new server, and a failed photo no longer deletes the new challenge.
 
 ### Fixed
 - Bot: weigh-in reminders are sent again, and "first weigh-in" wording appears on the first Weigh-in Day

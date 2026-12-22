@@ -382,7 +382,13 @@ console.log('⏰ Points v2 jobs scheduled (morning backfill 06:30, finalize pass
 app.use(express.json({ limit: '1mb' }))
 
 // Serve uploaded files
-app.use('/uploads', express.static('uploads'));
+app.use('/uploads', express.static('uploads', {
+  setHeaders: (res) => {
+    // Photos only. The policy also disarms any non-image stored before uploads were checked.
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  },
+}));
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
