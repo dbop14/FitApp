@@ -65,3 +65,6 @@ coverage/
 # Misc
 *.cache
 .cache/
+
+# Synology NAS metadata
+@eaDir/
