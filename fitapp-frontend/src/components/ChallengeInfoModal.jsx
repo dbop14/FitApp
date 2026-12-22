@@ -138,15 +138,8 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
           })
 
           if (!photoResponse.ok) {
-            const errorText = await photoResponse.text()
-            console.error('❌ Photo upload failed:', errorText)
-            
-            // Check if it's a file size error
-            if (errorText.includes('File too large') || errorText.includes('MulterError')) {
-              throw new Error('File is too large. Maximum size is 5MB. Please choose a smaller image.')
-            }
-            
-            throw new Error(`Photo upload failed: ${errorText}`)
+            const { error } = await photoResponse.json().catch(() => ({}))
+            throw new Error(error || 'Please try again.')
           }
 
           photoUpdated = true

@@ -139,27 +139,24 @@ const ChallengeForm = ({ onCreate, onClose }) => {
       
       // If photo was selected, upload it
       let updatedChallenge = result.challenge
+      let photoProblem = null
       if (selectedPhoto && result.challenge._id) {
         try {
-          const photoResult = await uploadChallengePhoto(result.challenge._id, selectedPhoto)
-          console.log('✅ Photo uploaded successfully')
-          // Update challenge object with photo URL
-          updatedChallenge = { ...result.challenge, photo: photoResult }
+          const photo = await uploadChallengePhoto(result.challenge._id, selectedPhoto)
+          updatedChallenge = { ...result.challenge, photo }
         } catch (photoError) {
+          // Keep the challenge: a photo can be added later.
           console.error('❌ Photo upload failed:', photoError)
-          // If photo upload fails, delete the challenge and show error
-          await fetch(`${API_BASE_URL}/api/challenge/${result.challenge._id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', ...authHeaders() },
-            body: JSON.stringify({ _delete: true })
-          })
-          throw new Error(`Challenge creation failed: ${photoError.message}`)
+          photoProblem = photoError.message
         }
       }
       
       onCreate(updatedChallenge)
       // Close the modal after successful creation
       onClose?.()
+      if (photoProblem) {
+        alert(`Your challenge was created, but the photo didn't upload: ${photoProblem}\n\nYou can add a photo later: open the challenge info and choose Edit.`)
+      }
       
     } catch (err) {
       console.error('❌ Backend error details:', err)
@@ -175,35 +172,17 @@ const ChallengeForm = ({ onCreate, onClose }) => {
   }
 
   const uploadChallengePhoto = async (challengeId, photoFile) => {
-    try {
-      const formData = new FormData()
-      formData.append('photo', photoFile)
+    const formData = new FormData()
+    formData.append('photo', photoFile)
 
-      const res = await fetch(`${API_BASE_URL}/api/challenge/${challengeId}/photo`, {
-        method: 'POST',
-        headers: authHeaders(),
-        body: formData
-      })
-
-      if (!res.ok) {
-        const errorText = await res.text()
-        console.error('❌ Photo upload failed:', errorText)
-        
-        // Check if it's a file size error
-        if (errorText.includes('File too large') || errorText.includes('MulterError')) {
-          throw new Error('File is too large. Maximum size is 5MB. Please choose a smaller image.')
-        }
-        
-        throw new Error(`Photo upload failed: ${errorText}`)
-      }
-
-      const result = await res.json()
-      console.log('✅ Photo uploaded successfully:', result)
-      return result.photo
-    } catch (err) {
-      console.error('❌ Photo upload error:', err)
-      throw new Error(`Photo upload failed: ${err.message}`)
-    }
+    const res = await fetch(`${API_BASE_URL}/api/challenge/${challengeId}/photo`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: formData
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(body.error || 'Please try again.')
+    return body.photo
   }
 
   return (
@@ -255,7 +234,7 @@ const ChallengeForm = ({ onCreate, onClose }) => {
               onChange={handlePhotoChange}
               className="input file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-brand-ink"
             />
-            <p className="text-xs text-ink-muted">Optional. Compressed automatically. Max 5MB. JPG, PNG or GIF.</p>
+            <p className="text-xs text-ink-muted">Optional. Compressed automatically. Max 5MB. JPG, PNG, GIF or WebP.</p>
           </div>
         </div>
 
