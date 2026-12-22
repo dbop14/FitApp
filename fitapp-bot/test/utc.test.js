@@ -9,4 +9,5 @@ test('this process is in UTC', () => {
 });
 
 require('./challengeDays.test');
-require('./reminders.test');
+require('./announcements.test');
+require('./winner.test');
