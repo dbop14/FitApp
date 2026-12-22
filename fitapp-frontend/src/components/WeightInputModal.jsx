@@ -133,6 +133,7 @@ const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user 
       if (onWeightSubmitted) {
         onWeightSubmitted(weightValue)
       }
+      if (result.notCounted) alert(result.notCounted)
 
       // Close the modal
       onClose()

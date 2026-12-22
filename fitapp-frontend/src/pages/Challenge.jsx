@@ -13,6 +13,7 @@ import Modal from '../components/ui/Modal'
 import EmptyState from '../components/ui/EmptyState'
 import { fetchWithAuth, getApiUrl, authHeaders } from '../utils/apiService'
 import { useChallenges } from '../hooks/useChallenges'
+import { weighInDayNote } from '../utils/weighIn'
 
 /**
  * Challenge Page - Shows active and completed challenges
@@ -944,7 +945,11 @@ const Challenge = () => {
             <Icon name="trophy" className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <p className="font-semibold">{validatedChallenge.name}</p>
-              <p className="opacity-90">This weight is used to track your progress through the challenge.</p>
+              <p className="opacity-90">
+                {weighInDayNote(validatedChallenge)
+                  ? `${weighInDayNote(validatedChallenge)} This one is only shown until your first weigh-in, which sets your starting weight.`
+                  : 'This weight is used to track your progress through the challenge.'}
+              </p>
             </div>
           </div>
         )}

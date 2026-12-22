@@ -24,6 +24,7 @@ const ChallengeParticipantSchema = new mongoose.Schema({
   weeklyPoints: { type: Number },
   totalPoints: { type: Number },
   v2ScoredAt: { type: Date },
+  startingWeightDate: { type: String }, // 'YYYY-MM-DD' of the Weigh-in that set startingWeight
   // Data source locked for the life of a v2 challenge (set on join).
   lockedSource: { type: String }
 });

@@ -7,7 +7,7 @@ import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import LineChart from '../components/ui/LineChart'
 import WeightInputModal from '../components/WeightInputModal'
-import { isWeighInDayToday } from '../utils/weighIn'
+import { isWeighInDayToday, weighInDayNote } from '../utils/weighIn'
 import { useChallenges } from '../hooks/useChallenges'
 
 /**
@@ -791,6 +791,9 @@ const WeightHistory = () => {
                     <span className="text-blue-100"> ({weightLossData.change.toFixed(1)} lbs) this period</span>
                   </div>
                 </div>
+              )}
+              {weighInDayNote(activeChallenge) && (
+                <p className="mt-4 text-sm text-blue-100">{weighInDayNote(activeChallenge)}</p>
               )}
               {weighInToday && (
                 <button type="button" onClick={() => setShowWeightModal(true)} className="btn btn-on-brand mt-4 w-full">

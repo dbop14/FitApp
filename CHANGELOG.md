@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only Participants can see a Challenge. Joining needs the Challenge Code. Public challenges are gone.
 
 ### Changed
+- Points v2: Starting Weight comes only from a Participant's first Weigh-in. A weight from another
+  day is still saved, and the app says that it won't count. Classic is unchanged.
 - New app shell: bottom tab bar on phones, icon rail on tablets, full sidebar on desktop
 - Sticky blue-gradient page headers; gradients used as accents (headers, steps hero, chat cards)
 - Card-based layouts redesigned for phone, tablet and desktop (multi-column grids on larger screens)
