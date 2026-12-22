@@ -11,6 +11,8 @@ const requireSelf = require('../middleware/requireSelf');
 const { requireParticipant, requireChallengeAdmin } = require('../middleware/challengeAccess');
 const sdk = require('matrix-js-sdk');
 const upload = require('../middleware/upload');
+const { checkEdit, fixedFields } = require('../services/challengeRules');
+const { sourceToLock } = require('../services/health/sourceLock');
 
 // Matrix client for creating rooms - will be authenticated on first use
 let matrixClient = null;
@@ -352,12 +354,28 @@ router.get('/code/:code', async (req, res) => {
   }
 });
 
-// Get challenge by ID
+// Get challenge by ID. fixedFields lists what its Challenge Admin can no longer change.
 router.get('/:challengeId', requireParticipant, (req, res) => {
-  res.json(req.challenge);
+  res.json({ ...req.challenge.toJSON(), fixedFields: fixedFields(req.challenge) });
 });
 
-const EDITABLE_FIELDS = ['name', 'startDate', 'endDate', 'stepGoal', 'botName', 'botAvatar'];
+// Participants carry their Challenge's Scoring Mode, and in Points v2 their Source
+// Lock. Only possible before the start, so there are no scores to keep.
+async function switchScoringMode(challenge) {
+  const participants = await ChallengeParticipant.find({ challengeId: challenge._id.toString() }).select('userId').lean();
+  for (const { _id, userId } of participants) {
+    const update = { $set: { points: 0, stepGoalPoints: 0, weightLossPoints: 0, stepGoalDaysAchieved: 0 } };
+    if (challenge.scoringMode === 'v2') {
+      const user = await User.findOne({ googleId: userId }).select('dataSource oauthType').lean();
+      update.$set.scoringMode = 'v2';
+      if (user) update.$set.lockedSource = sourceToLock(user);
+    } else {
+      update.$unset = Object.fromEntries(['scoringMode', 'lockedSource', 'stepPoints', 'goalBonusPoints', 'effortPoints',
+        'strengthPoints', 'weeklyPoints', 'totalPoints', 'v2ScoredAt'].map((f) => [f, 1]));
+    }
+    await ChallengeParticipant.updateOne({ _id }, update);
+  }
+}
 
 // Update a challenge, or delete it with { _delete: true }
 router.put('/:challengeId', requireChallengeAdmin, async (req, res) => {
@@ -373,10 +391,12 @@ router.put('/:challengeId', requireChallengeAdmin, async (req, res) => {
       return res.json({ message: 'Challenge deleted successfully', deleted: true });
     }
 
-    for (const field of EDITABLE_FIELDS) {
-      if (req.body[field] !== undefined) challenge[field] = req.body[field];
-    }
+    const { changes, status, error } = checkEdit(challenge, req.body);
+    if (error) return res.status(status).json({ error });
+    challenge.set(changes);
+    const modeChanged = challenge.isModified('scoringMode');
     await challenge.save();
+    if (modeChanged) await switchScoringMode(challenge);
     res.json({ message: 'Challenge updated successfully', challenge });
   } catch (error) {
     console.error('Error updating challenge:', error);
