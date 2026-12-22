@@ -13,7 +13,7 @@ fitapp-backend/    Express + Mongoose API (routes/, models/, services/)
 fitapp-bot/        Matrix bot that posts motivation/milestone messages to challenge chats
 production/        Prod stack: docker-compose + Dockerfiles that build from GitHub `main`
 development/       Dev stack: docker-compose with local volume mounts and hot reload
-scripts/           NAS helper scripts (ssh/sync/docker), used by .cursor/functions.json
+scripts/           NAS helper scripts (ssh/sync/docker)
 design/            Design-system JSON and source app icons
 docs/              Workflow, deployment and feature docs
 deploy-both.sh     Deploys production then development
