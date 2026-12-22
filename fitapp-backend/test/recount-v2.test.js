@@ -159,7 +159,7 @@ test('a Classic leaderboard response is unchanged in shape', async () => {
   assert.equal(rows[0].scoringMode, undefined);
 });
 
-test('creating a challenge stores the chosen scoring mode, defaulting to classic', async () => {
+test('creating a challenge stores the chosen scoring mode, defaulting to Points v2', async () => {
   await User.create({ googleId: 'creator', name: 'C', email: 'c@example.com' });
   const make = async (extra) => {
     const res = await fetch(`${app.base}/api/challenge`, {
@@ -169,10 +169,10 @@ test('creating a challenge stores the chosen scoring mode, defaulting to classic
     });
     return res;
   };
-  const r1 = await make({ scoringMode: 'v2' });
+  const r1 = await make({ scoringMode: 'classic' });
   const r2 = await make({});
   const r3 = await make({ scoringMode: 'bogus' });
   assert.ok(r1.status < 300 && r2.status < 300 && r3.status < 300, `${r1.status} ${r2.status} ${r3.status}`);
   const modes = (await Challenge.find({ name: 'new' }).sort({ _id: 1 })).map((c) => c.scoringMode);
-  assert.deepEqual(modes, ['v2', 'classic', 'classic']);
+  assert.deepEqual(modes, ['classic', 'v2', 'v2']);
 });

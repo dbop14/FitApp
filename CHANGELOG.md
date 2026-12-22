@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only Participants can see a Challenge. Joining needs the Challenge Code. Public challenges are gone.
 
 ### Changed
+- New Challenges use Points v2 unless Classic is chosen
 - New app shell: bottom tab bar on phones, icon rail on tablets, full sidebar on desktop
 - Sticky blue-gradient page headers; gradients used as accents (headers, steps hero, chat cards)
 - Card-based layouts redesigned for phone, tablet and desktop (multi-column grids on larger screens)
