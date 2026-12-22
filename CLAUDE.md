@@ -13,3 +13,24 @@ Uses the default label vocabulary: `needs-triage`, `needs-info`, `ready-for-agen
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## How this project works
+
+FitApp is a private fitness-challenge app for friends and family, self-hosted on a Synology NAS and maintained by one person. Prefer simple solutions over scalable ones, but treat health data and sign-in security seriously.
+
+- **`fitapp-frontend/`**: React PWA. Gets its data, including chat, from the backend. The exception is leftover code that calls Google Fit straight from the browser.
+- **`fitapp-backend/`**: Express API on MongoDB. Syncs health data, runs scheduled jobs and does all scoring. Much of it is still in `index.js`, so check there as well as `routes/`: where both define the same route, `index.js` often wins.
+- **`fitapp-bot/`**: posts reminders, achievements and Winners to Challenge chats. Reads the same MongoDB with its own copies of the models, so a schema change may be needed in both places.
+- **Synapse**: Matrix server with a room per Challenge. The app reads chat from MongoDB, not from Synapse.
+
+Before changing anything, know that:
+
+- **Classic scoring is frozen.** New scoring work goes in Points v2 (`fitapp-backend/services/scoring/`, with its numbers in `config/scoringV2.js`). See `docs/adr/0001-classic-scoring-is-frozen.md`.
+- **Google Fit and Fitbit are Legacy Sources.** Do no new work on them. Google Health and WHOOP are the current Data Sources.
+- **Days are calendar days in `APP_TIMEZONE`** (America/New_York by default), not UTC.
+- **The glossary and ADRs describe the intended design.** Where the code differs, check GitHub Issues before assuming either is wrong.
+- **Hostnames, ports and tunnels are fixed.** Read `docs/AI_CONFIGURATION_REFERENCE.md` before touching them.
+
+Run tests with `npm test` in `fitapp-backend/` and `fitapp-bot/`.
+
+Branch from `main` and open a pull request back to `main`; there is no `develop` step, even where older docs mention one. Production builds from `main` on GitHub. See `docs/DEVELOPMENT_WORKFLOW.md`.
