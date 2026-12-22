@@ -150,8 +150,10 @@ const recalculateStepPoints = async () => {
       console.error('❌ Error finalizing v2 days:', err.message);
     }
 
+    await freezeDueResults();
+
     for (const challenge of challenges) {
-      if (!shouldRecalculateChallenge(challenge, today)) {
+      if (!shouldRecalculateChallenge(challenge, today) || scoresAreClosed(challenge)) {
         continue;
       }
       if (challenge.scoringMode === 'v2') {
@@ -247,6 +249,8 @@ function isChallengeEnded(challenge) {
 const { ensureValidGoogleTokens } = require('./utils/googleAuth');
 const backfillStepHistoryAndPoints = require('./scripts/backfillStepHistoryAndPoints');
 const { recountV2Challenge, finalizeV2Days } = require('./services/scoring/recountV2');
+const { freezeDueResults } = require('./services/scoring/freezeResult');
+const { scoresAreClosed } = require('./services/scoring/officialResult');
 
 // Connect to MongoDB
 // Add replicaSet parameter if not already present (for replica set mode)
@@ -320,7 +324,13 @@ if (IS_MAIN) cron.schedule('0 0 * * *', async () => {
 
 console.log('⏰ Daily step reset cron job scheduled (runs at midnight)');
 
+// Catch up on results that became official while the backend was down.
+if (IS_MAIN) mongoose.connection.once('connected', () => {
+  freezeDueResults().catch((err) => console.error('❌ Error freezing results at startup:', err.message));
+});
+
 // Recalculate step points hourly to keep totals consistent with history
+// and freeze the scores of challenges whose result has become official
 if (IS_MAIN) cron.schedule('5 * * * *', async () => {
   await recalculateStepPoints();
 }, {
