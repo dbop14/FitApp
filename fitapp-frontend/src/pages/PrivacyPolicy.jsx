@@ -38,7 +38,7 @@ const PrivacyPolicy = () => {
           <p>Signing in to FitApp only shares your name, email address and profile picture. With your explicit permission, given separately in Data Source Settings, we read and store the following fitness data from the one data source you connect:</p>
           <ul className="list-disc pl-6 space-y-2">
             <li><strong>Step Count:</strong> Daily step counts</li>
-            <li><strong>Workouts:</strong> Workout type, start and end time, and time spent in heart-rate zones (or heart-rate readings during the workout), used to work out Effort Points</li>
+            <li><strong>Workouts:</strong> Workout type, start and end time, and time spent in heart-rate zones (or heart-rate readings during the workout), used to work out Effort</li>
             <li><strong>Weight:</strong> Body weight measurements from Google Health, or the body weight in your WHOOP profile</li>
             <li><strong>Fitness History:</strong> Daily records of the above</li>
           </ul>
@@ -57,7 +57,7 @@ const PrivacyPolicy = () => {
             <li><code className="rounded bg-surface-3 px-1.5 py-0.5">offline</code> - Keeps the connection working without signing in again</li>
           </ul>
           <p className="mt-4">
-            Members who connected Google Fit before it was retired keep syncing steps and weight through the Google Fit scopes they already granted
+            Users who connected Google Fit before it was retired keep syncing steps and weight through the Google Fit scopes they already granted
             (<code className="rounded bg-surface-3 px-1.5 py-0.5">fitness.activity.read</code>, <code className="rounded bg-surface-3 px-1.5 py-0.5">fitness.body.read</code>) until they switch to Google Health or WHOOP.
           </p>
 

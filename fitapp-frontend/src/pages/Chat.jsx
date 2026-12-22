@@ -907,14 +907,14 @@ const Chat = () => {
                     detail = `Lost ${msg.cardData?.weightLost} lbs`;
                     badge = <Icon name="trending-down" className="h-5 w-5" />;
                   } else if (msg.messageType === 'welcomeCard') {
-                    title = msg.cardData?.userName || 'New member';
+                    title = msg.cardData?.userName || 'New participant';
                     detail = msg.cardData?.challengeName || 'Challenge';
                   } else if (msg.messageType === 'winnerCard') {
                     title = msg.cardData?.userName || 'Winner';
                     detail = `${msg.cardData?.totalPoints} points`;
                     badge = <Icon name="crown" className="h-5 w-5" />;
                   } else if (msg.messageType === 'leaveCard') {
-                    title = msg.cardData?.userName || 'Member';
+                    title = msg.cardData?.userName || 'Participant';
                     detail = msg.cardData?.challengeName || 'Challenge';
                   } else if (isWeighInReminderCard) {
                     eyebrow = null;

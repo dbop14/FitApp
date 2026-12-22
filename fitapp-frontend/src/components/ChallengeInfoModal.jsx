@@ -596,7 +596,7 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
               <div className="border-t border-line pt-4">
                 <h3 className="section-title mb-3 flex items-center gap-2">
                   <Icon name="crown" className="h-4 w-4" />
-                  Admin controls
+                  Challenge Admin controls
                 </h3>
                 <div className="grid gap-2 sm:grid-cols-3">
                   <button onClick={() => setIsEditing(true)} className="btn btn-secondary">

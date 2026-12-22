@@ -499,7 +499,7 @@ const Leaderboard = () => {
         }
       >
         <p className="mb-4 text-sm text-ink-muted">
-          Enter the challenge code from your friend or the challenge creator.
+          Enter the challenge code from your friend or the Challenge Admin.
         </p>
         <label className="label" htmlFor="join-code">
           Challenge code

@@ -231,7 +231,7 @@ const AccountSettings = () => {
               className="input"
               placeholder="Enter your display name"
             />
-            <p className="mt-1.5 text-xs text-ink-muted">This is the name other members see.</p>
+            <p className="mt-1.5 text-xs text-ink-muted">This is the name other participants see.</p>
           </section>
 
           {error && (

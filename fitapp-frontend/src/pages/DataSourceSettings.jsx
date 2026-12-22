@@ -404,7 +404,7 @@ const DataSourceSettings = () => {
                       Max heart rate
                     </label>
                     <p className="mt-1 text-xs text-ink-muted">
-                      Used to work out Effort Points when your workouts don't include heart-rate zones. Leave blank to use {defaultMaxHeartRate} bpm. A rough guide is 220 minus your age.
+                      Used to work out your Effort when your workouts don't include heart-rate zones. Leave blank to use {defaultMaxHeartRate} bpm. A rough guide is 220 minus your age.
                     </p>
                     <div className="mt-3 flex items-center gap-2">
                       <div className="relative w-32">
