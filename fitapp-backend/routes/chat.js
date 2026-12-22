@@ -89,7 +89,15 @@ router.post('/:challengeId/messages', requireParticipantOrBot, async (req, res) 
       
       res.status(201).json(newMessage);
     } else {
+      // An Announcement carries a key and is saved and pushed only once. The unique
+      // index decides, so it must exist before the first one is saved.
+      const { announcementKey } = req.body;
+      if (announcementKey !== undefined) {
+        if (typeof announcementKey !== 'string' || !announcementKey) return res.status(400).json({ error: 'Invalid announcementKey' });
+        await ChatMessage.createIndexes(); // not init(), which would remember one failure for good
+      }
       const newMessage = new ChatMessage({
+        announcementKey,
         challengeId,
         sender,
         message,
@@ -103,7 +111,12 @@ router.post('/:challengeId/messages', requireParticipantOrBot, async (req, res) 
         imageUrl: req.body.imageUrl || undefined // Support image URLs
       });
       
-      await newMessage.save();
+      try {
+        await newMessage.save();
+      } catch (err) {
+        if (err.code === 11000 && err.keyPattern?.announcementKey) return res.json({ duplicate: true });
+        throw err;
+      }
       
       console.log('✅ Bot/system message saved successfully:', { messageId: newMessage._id, challengeId, sender, userId: newMessage.userId });
       

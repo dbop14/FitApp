@@ -11,12 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Challenges are private: every challenge, leaderboard and chat route checks who is signed in, and
   only Participants can see a Challenge. Joining needs the Challenge Code. Public challenges are gone.
 
+### Fixed
+- Bot: weigh-in reminders are sent again, and "first weigh-in" wording appears on the first Weigh-in Day
+- Bot: Challenges saved with a start or end time get their start reminder and are covered from their
+  first day to the end of their last
+- Bot: goal bonus cards no longer repeat in the evening when the bot runs in UTC
+
 ### Changed
+- Bot: the Winner is announced once, at 10:00 after the result is official, in both scoring modes. Tied
+  Winners share one card, and there is no Winner if the top score is 0. A failed announcement is tried
+  again daily for up to 7 days
 - Scores freeze at the Official Result: when a Classic challenge ends, and 48 hours later for Points v2.
   After a challenge's last day its dates can't change either.
 - A challenge's rules are fixed once it starts: the step goal, start date, weigh-in day and scoring mode
   can't change, and the end date can only move later. Before that, all of them can now be edited in the
   app. The "End" button, which never saved anything, is gone.
+- Bot: the start reminder gives the date of the first Weigh-in Day instead of asking for a Starting Weight
 - New app shell: bottom tab bar on phones, icon rail on tablets, full sidebar on desktop
 - Sticky blue-gradient page headers; gradients used as accents (headers, steps hero, chat cards)
 - Card-based layouts redesigned for phone, tablet and desktop (multi-column grids on larger screens)

@@ -7,17 +7,13 @@
 //
 // Classic per-step-point cards are not sent for v2 challenges.
 
+const { addDays } = require('./challengeDays');
+
 // Weeks whose 7-day block ended more than this many days ago are not announced
 // (e.g. right after deploy, or a late sync completing an old week).
 const WEEKLY_ANNOUNCE_GRACE_DAYS = 1;
 
 const firstName = (name) => String(name || 'Someone').split(' ')[0];
-
-function addDays(ymd, n) {
-  const d = new Date(`${ymd}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
 
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
@@ -69,34 +65,4 @@ function planV2Cards(challenge, rows, { todayYmd, weekLengthDays = 7 }) {
   return cards;
 }
 
-// Winner message for a v2 challenge from the top leaderboard row.
-function v2WinnerMessage(challenge, row) {
-  const b = row.breakdown || {};
-  const name = firstName(row.name);
-  const lines = [
-    `Challenge Complete! The winner of ${challenge.name} is ${name} with ${fmt(row.totalPoints)} total points!`,
-    '',
-    'Breakdown:',
-    `- Steps: ${fmt(b.steps || 0)}`,
-    `- Daily goal bonus: ${fmt(b.goalBonus || 0)}`,
-    `- Effort: ${fmt(b.effort || 0)}`,
-    `- Strength: ${fmt(b.strength || 0)}`,
-    `- Weekly bonus: ${fmt(b.weekly || 0)}`,
-    `- Weight loss: ${fmt(b.weightLoss || 0)}`,
-    '',
-    'Congratulations on your dedication and hard work!',
-  ];
-  return {
-    message: lines.join('\n'),
-    cardData: {
-      userName: name,
-      totalPoints: row.totalPoints,
-      breakdown: b,
-      weightLossPoints: b.weightLoss || 0,
-      challengeName: challenge.name,
-      scoringMode: 'v2',
-    },
-  };
-}
-
-module.exports = { planV2Cards, v2WinnerMessage, addDays, WEEKLY_ANNOUNCE_GRACE_DAYS };
+module.exports = { planV2Cards, WEEKLY_ANNOUNCE_GRACE_DAYS };
