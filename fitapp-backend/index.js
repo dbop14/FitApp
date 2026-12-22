@@ -3165,6 +3165,9 @@ app.delete('/api/admin/delete-all-challenges', authenticateJWT, requireAdmin, as
     const deletedParticipants = await ChallengeParticipant.deleteMany({});
     console.log(`🗑️ Deleted ${deletedParticipants.deletedCount} participant record(s)`);
     
+    // Delete the Source Locks of people who had left
+    await require('./models/SourceLock').deleteMany({});
+    
     // Delete all chat messages
     const ChatMessage = require('./models/ChatMessage');
     const deletedMessages = await ChatMessage.deleteMany({});

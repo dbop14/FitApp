@@ -12,7 +12,7 @@ const GOOGLE_HEALTH_ERRORS = {
   expired: 'The connection took too long. Please try again.',
   access_denied: 'Google Health access was not granted.',
   disabled: 'Google Health is not available yet.',
-  locked: 'Your data source is locked for a Points v2 challenge you are in, so Google Health cannot become your source until it ends.',
+  locked: 'Your data source is locked for a Points v2 challenge you joined, so Google Health cannot become your source until its result is official.',
 }
 
 const SOURCE_LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', none: 'No source' }
@@ -21,7 +21,7 @@ const WHOOP_ERRORS = {
   scopes: 'Please allow access to cycles, workouts, body measurements and profile, then try again.',
   expired: 'The connection took too long. Please try again.',
   access_denied: 'WHOOP access was not granted.',
-  locked: 'Your data source is locked for a Points v2 challenge you are in, so WHOOP cannot become your source until it ends.',
+  locked: 'Your data source is locked for a Points v2 challenge you joined, so WHOOP cannot become your source until its result is official.',
   disabled: 'WHOOP is not available yet.',
 }
 
@@ -321,8 +321,8 @@ const DataSourceSettings = () => {
                     Locked source: {SOURCE_LABELS[sourceLocks[0].lockedSource] || sourceLocks[0].lockedSource}
                   </p>
                   <p className="opacity-90">
-                    You are in {sourceLocks.length === 1 ? `"${sourceLocks[0].challengeName}"` : `${sourceLocks.length} Points v2 challenges`}, which{' '}
-                    {sourceLocks.length === 1 ? 'uses' : 'use'} the source you had when you joined until {sourceLocks.length === 1 ? 'it ends' : 'they end'}.
+                    You joined {sourceLocks.length === 1 ? `"${sourceLocks[0].challengeName}"` : `${sourceLocks.length} Points v2 challenges`}, which{' '}
+                    {sourceLocks.length === 1 ? 'uses' : 'use'} the source you had when you joined until {sourceLocks.length === 1 ? 'its result is' : 'their results are'} official, 48 hours after the last day. Leaving a challenge doesn't end this.
                   </p>
                 </div>
               </div>

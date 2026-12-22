@@ -5,6 +5,7 @@ const router = express.Router();
 const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
 const ChatMessage = require('../models/ChatMessage');
+const SourceLock = require('../models/SourceLock');
 const FitnessHistory = require('../models/FitnessHistory');
 const User = require('../models/User');
 const requireSelf = require('../middleware/requireSelf');
@@ -369,6 +370,7 @@ router.put('/:challengeId', requireChallengeAdmin, async (req, res) => {
     if (req.body._delete) {
       const participants = await ChallengeParticipant.deleteMany({ challengeId });
       const messages = await ChatMessage.deleteMany({ challengeId });
+      await SourceLock.deleteMany({ challengeId });
       await Challenge.findByIdAndDelete(challengeId);
       console.log(`🗑️ Deleted challenge "${challenge.name}" (${challengeId}): ${participants.deletedCount} participants, ${messages.deletedCount} messages`);
       if (challenge.matrixRoomId) leaveMatrixRoom(challenge.matrixRoomId); // best effort, not awaited

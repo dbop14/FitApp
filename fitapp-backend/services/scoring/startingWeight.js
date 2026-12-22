@@ -9,8 +9,7 @@
 // first Weigh-in by hand.
 
 const FitnessHistory = require('../../models/FitnessHistory');
-const { FINALIZE_AFTER_HOURS } = require('../../config/scoringV2');
-const { dayNumber } = require('./scoreChallengeV2');
+const { isResultOfficial } = require('../health/sourceLock');
 const { isOnWeighInDay, toYmd, ymdToLocalDate } = require('./recountV2');
 
 const day = (value) => String(value).slice(0, 10);
@@ -25,13 +24,6 @@ function whyNotCounted(challenge, ymd) {
     return `${saved}. Only weights recorded on the weigh-in day, ${capitalize(String(challenge.weighInDay))}, count.`;
   }
   return null;
-}
-
-// Is the result official: have FINALIZE_AFTER_HOURS passed since the last day ended?
-// Counted in calendar days, so a clock change doesn't move it.
-function isResultOfficial(challenge, now = new Date()) {
-  if (!challenge.endDate) return false;
-  return dayNumber(toYmd(now)) - dayNumber(day(challenge.endDate)) > FINALIZE_AFTER_HOURS / 24;
 }
 
 async function findFirstWeighIn(challenge, userId, asOf) {
@@ -61,4 +53,4 @@ async function applyStartingWeight(challenge, participant, { asOf = new Date(), 
   participant.startingWeightDate = first.date;
 }
 
-module.exports = { applyStartingWeight, findFirstWeighIn, isResultOfficial, whyNotCounted };
+module.exports = { applyStartingWeight, findFirstWeighIn, whyNotCounted };

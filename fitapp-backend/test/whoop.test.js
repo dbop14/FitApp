@@ -301,6 +301,19 @@ test('callback connects WHOOP, makes it the active source, and the state works o
   assert.match(again.headers.get('location'), /whoop=error&reason=expired/);
 });
 
+test('connecting WHOOP uses up the one-time move of someone locked with no source', async () => {
+  mockWhoop();
+  await User.create({ googleId: 'wh-user', name: 'T', dataSource: 'none' });
+  const Challenge = require('../models/Challenge');
+  const ChallengeParticipant = require('../models/ChallengeParticipant');
+  const c = await Challenge.create({ name: 'v2', scoringMode: 'v2', startDate: '2026-01-01', endDate: '2099-01-01', stepGoal: 10000 });
+  await ChallengeParticipant.create({ challengeId: c._id.toString(), userId: 'wh-user' });
+  const state = (await startConnect()).searchParams.get('state');
+  assert.match((await callback({ code: 'abc', state })).headers.get('location'), /whoop=connected$/);
+  assert.equal((await ChallengeParticipant.findOne({ userId: 'wh-user' })).lockedSource, 'whoop');
+  assert.equal((await require('../services/health/sourceLock').checkSwitch('wh-user', 'google-health')).ok, false);
+});
+
 test('callback rejects an unknown state and a grant missing a scope', async () => {
   mockWhoop({ tokenScope: 'read:cycles read:profile offline' });
   assert.match((await callback({ code: 'abc', state: 'ABCDEFGH' })).headers.get('location'), /reason=expired/);

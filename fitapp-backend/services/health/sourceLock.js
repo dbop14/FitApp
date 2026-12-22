@@ -1,6 +1,7 @@
 // Source lock for Points v2: a participant's health data source is fixed when
-// they join a v2 challenge and stays fixed until that challenge ends, so nobody
-// can switch to whichever source reports more.
+// they join a v2 challenge and stays fixed until its result is official, so nobody
+// can switch to whichever source reports more. Leaving doesn't end the lock: it moves
+// to the SourceLock collection, and rejoining picks it up again.
 //
 // One exception: legacy sources that are shutting down (fitbit: gone since
 // 2026-10-30; google-fit: ends 2026) may move once to google-health, which
@@ -8,6 +9,9 @@
 
 const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const Challenge = require('../../models/Challenge');
+const SourceLock = require('../../models/SourceLock');
+const { FINALIZE_AFTER_HOURS } = require('../../config/scoringV2');
+const { dayNumber } = require('../scoring/scoreChallengeV2');
 const { getHealthSourceName } = require('./index');
 const { toYmd } = require('../scoring/recountV2');
 
@@ -18,12 +22,22 @@ const UPGRADES = { fitbit: ['google-health'], 'google-fit': ['google-health'], n
 const LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', none: 'no source' };
 const sourceLabel = (s) => LABELS[s] || s;
 
-// v2 challenges this user is locked into that have not ended (including ones not started yet).
+// Is a v2 result official: have FINALIZE_AFTER_HOURS passed since the last day ended?
+// Counted in calendar days in APP_TIMEZONE, so a clock change doesn't move it.
+function isResultOfficial(challenge, now = new Date()) {
+  if (!challenge.endDate) return false;
+  return dayNumber(toYmd(now)) - dayNumber(String(challenge.endDate).slice(0, 10)) > FINALIZE_AFTER_HOURS / 24;
+}
+
+// v2 challenges this user is locked into whose result is not official yet, including
+// ones not started yet and ones they have left.
 async function getActiveLocks(googleId, now = new Date()) {
-  const parts = await ChallengeParticipant.find({ userId: googleId, lockedSource: { $exists: true, $ne: null } })
+  const left = await SourceLock.find({ userId: googleId }).lean();
+  const current = await ChallengeParticipant.find({ userId: googleId, lockedSource: { $exists: true, $ne: null } })
     .select('challengeId lockedSource').lean();
+  // After rejoining, the participant record is the lock and the kept one is out of date.
+  const parts = [...new Map([...left, ...current].map((p) => [String(p.challengeId), p])).values()];
   if (parts.length === 0) return [];
-  const today = toYmd(now);
   const challenges = await Challenge.find({ _id: { $in: parts.map((p) => p.challengeId) } })
     .select('name endDate scoringMode').lean();
   const byId = new Map(challenges.map((c) => [String(c._id), c]));
@@ -31,8 +45,7 @@ async function getActiveLocks(googleId, now = new Date()) {
   for (const p of parts) {
     const c = byId.get(String(p.challengeId));
     if (!c || c.scoringMode !== 'v2') continue;
-    const end = c.endDate ? String(c.endDate).slice(0, 10) : null;
-    if (end && end < today) continue;
+    if (isResultOfficial(c, now)) continue;
     locks.push({ challengeId: String(c._id), challengeName: c.name, lockedSource: p.lockedSource });
   }
   return locks;
@@ -48,7 +61,7 @@ async function checkSwitch(googleId, toSource, now = new Date()) {
     return {
       ok: false,
       locks,
-      message: `Your data source is locked to ${sourceLabel(l.lockedSource)} until "${l.challengeName}" ends.`,
+      message: `Your data source is locked to ${sourceLabel(l.lockedSource)} until the result of "${l.challengeName}" is official, 48 hours after its last day.`,
     };
   }
   const upgrade = locks.some((l) => l.lockedSource !== toSource);
@@ -61,11 +74,10 @@ async function moveLocks(googleId, toSource, now = new Date()) {
   const ids = locks.filter((l) => l.lockedSource !== toSource && (UPGRADES[l.lockedSource] || []).includes(toSource))
     .map((l) => l.challengeId);
   if (ids.length === 0) return 0;
-  const res = await ChallengeParticipant.updateMany(
-    { userId: googleId, challengeId: { $in: ids } },
-    { $set: { lockedSource: toSource } },
-  );
-  return res.modifiedCount || 0;
+  const filter = { userId: googleId, challengeId: { $in: ids } };
+  await SourceLock.updateMany(filter, { $set: { lockedSource: toSource } });
+  await ChallengeParticipant.updateMany(filter, { $set: { lockedSource: toSource } });
+  return ids.length;
 }
 
 // Is `source` the locked source of an active v2 challenge for this user?
@@ -78,4 +90,26 @@ function sourceToLock(user) {
   return getHealthSourceName(user);
 }
 
-module.exports = { getActiveLocks, checkSwitch, moveLocks, isLockedTo, sourceToLock, sourceLabel, UPGRADES };
+// Called when a participant record is about to be deleted.
+async function keepLockAfterLeaving(participant) {
+  const { userId } = participant;
+  const challengeId = String(participant.challengeId);
+  const challenge = await Challenge.findById(challengeId).select('scoringMode').lean().catch(() => null);
+  if (!challenge || challenge.scoringMode !== 'v2') return;
+  let { lockedSource } = participant;
+  if (!lockedSource) { // joined before locking existed and not recounted since
+    const User = require('../../models/User');
+    const user = await User.findOne({ googleId: userId }).select('dataSource oauthType').lean();
+    if (!user) return;
+    lockedSource = sourceToLock(user);
+  }
+  await SourceLock.updateOne({ challengeId, userId }, { $set: { lockedSource } }, { upsert: true });
+}
+
+// The source kept from an earlier time in this challenge, or null.
+async function keptLock(challengeId, userId) {
+  const kept = await SourceLock.findOne({ challengeId: String(challengeId), userId }).lean();
+  return kept ? kept.lockedSource : null;
+}
+
+module.exports = { keepLockAfterLeaving, keptLock, isResultOfficial, getActiveLocks, checkSwitch, moveLocks, isLockedTo, sourceToLock, sourceLabel, UPGRADES };

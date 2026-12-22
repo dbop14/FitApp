@@ -542,6 +542,7 @@ router.get('/auth/whoop/callback', async (req, res) => {
     user.fitbitRefreshToken = undefined;
     user.fitbitTokenExpiry = undefined;
     await user.save();
+    if (lock.upgrade) await sourceLock.moveLocks(googleId, 'whoop');
     console.log(`✅ User ${googleId} connected WHOOP`);
     backfillAfterConnect(user, 'WHOOP');
     return back({ whoop: 'connected' });
