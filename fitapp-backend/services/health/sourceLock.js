@@ -12,8 +12,8 @@ const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const Challenge = require('../../models/Challenge');
 const FitnessHistory = require('../../models/FitnessHistory');
 const SourceLock = require('../../models/SourceLock');
-const { getHealthSourceName, todayYmd, ymdToLocalDate } = require('./index');
-const { challengeDay, isPastOfficialAt } = require('../scoring/officialResult');
+const { getHealthSourceName, todayYmd } = require('./index');
+const { startOfDay, challengeDay, isPastOfficialAt } = require('../scoring/officialResult');
 
 // The one-time move. A current source has no entry, so it can't move again.
 const CURRENT_SOURCES = ['google-health', 'whoop'];
@@ -71,7 +71,7 @@ async function keepScoredDays(googleId, challengeIds, now) {
   await FitnessHistory.updateMany(
     {
       userId: googleId,
-      date: { $gte: ymdToLocalDate(first), $lt: ymdToLocalDate(todayYmd(now)) },
+      date: { $gte: startOfDay(first), $lt: startOfDay(todayYmd(now)) },
       steps: { $gt: 0 },
       finalized: { $ne: true },
     },

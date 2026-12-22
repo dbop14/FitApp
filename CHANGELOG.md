@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - The app checks for new chat messages every 10 seconds again, not over 100 times a second.
 - Challenge photos upload on a new server, and a failed photo no longer deletes the new challenge.
+- Nobody can join a challenge after its last day, or leave it once its result is final
+- The app keeps a challenge open until its last day ends, and says when rankings aren't final yet
+- Only the Challenge Admin sees the delete button on completed challenges
+- "Has weighed in" messages appear in the app's chat even without a Matrix room
 - Bot: weigh-in reminders are sent again, and "first weigh-in" wording appears on the first Weigh-in Day
 - Bot: Challenges saved with a start or end time get their start reminder and are covered from their
   first day to the end of their last

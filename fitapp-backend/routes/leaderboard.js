@@ -9,7 +9,7 @@ const ChatMessage = require('../models/ChatMessage');
 const FitnessHistory = require('../models/FitnessHistory');
 const { GOAL_BONUS } = require('../config/scoringV2');
 const { freezeIfDue } = require('../services/scoring/freezeResult');
-const { officialAt, scoresAreClosed } = require('../services/scoring/officialResult');
+const { officialAt, isOver, scoresAreClosed } = require('../services/scoring/officialResult');
 const requireSelf = require('../middleware/requireSelf');
 const { requireUser, isChallengeAdmin, requireParticipantOrBot } = require('../middleware/challengeAccess');
 const { limitCodeGuesses } = require('../middleware/codeGuessLimit');
@@ -325,6 +325,10 @@ router.post('/:challengeId/participants', requireUser, limitCodeGuesses, async (
     if (await ChallengeParticipant.exists({ challengeId: challengeIdStr, userId })) {
       return res.status(400).json({ error: 'User is already a participant in this challenge', challenge });
     }
+    // Points v2 would score a latecomer on their history, during the 48 hours after the last day.
+    if (isOver(challenge)) {
+      return res.status(409).json({ error: 'This challenge is over, so nobody can join it any more.' });
+    }
 
     // startingWeight stays null until it is confirmed at the first weigh-in
     const validStartingWeight = null;
@@ -415,6 +419,8 @@ router.delete('/:challengeId/participants/:userId', requireSelf, async (req, res
         { session } // returns the Challenge as it was, to see whether the email was listed
       );
       if (!challenge) refuse(404, 'Challenge not found');
+      // The Official Result keeps everyone in it: without the Winner, the runner-up would win.
+      if (scoresAreClosed(challenge)) refuse(409, 'This challenge has its final result, so nobody can leave it any more.');
       if (await isChallengeAdmin(req.user, challenge)) {
         refuse(403, 'You are the Challenge Admin. Make another Participant the Challenge Admin before you leave, or delete the Challenge.');
       }

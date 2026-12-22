@@ -5,7 +5,7 @@ const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const FitnessHistory = require('../../models/FitnessHistory');
 const SCORING_V2 = require('../../config/scoringV2');
 const { scoreChallengeV2, dayNumber, fromDayNumber } = require('./scoreChallengeV2');
-const { toYmd, scoresAreClosed } = require('./officialResult');
+const { toYmd, startOfDay, scoresAreClosed } = require('./officialResult');
 
 const APP_TIMEZONE = () => process.env.APP_TIMEZONE || 'America/New_York';
 
@@ -18,12 +18,6 @@ function weekdayName(ymd) {
 // Is this calendar day a Weigh-in Day of the challenge? (Any day, if it has none set.)
 function isOnWeighInDay(challenge, ymd) {
   return !challenge.weighInDay || weekdayName(ymd) === String(challenge.weighInDay).toLowerCase();
-}
-
-// Local-midnight Date for a 'YYYY-MM-DD' (matches FitnessHistory.normalizeDate).
-function ymdToLocalDate(ymd) {
-  const [y, m, d] = ymd.split('-').map(Number);
-  return new Date(y, m - 1, d);
 }
 
 function isV2(challenge) {
@@ -66,8 +60,8 @@ function historyToEngineInput(history, challenge) {
 
 async function scoreParticipant(challenge, participant, asOf = new Date()) {
   const config = buildConfig(challenge, participant, asOf);
-  const start = ymdToLocalDate(config.startDate);
-  const end = config.endDate ? ymdToLocalDate(config.endDate) : asOf;
+  const start = startOfDay(config.startDate);
+  const end = config.endDate ? startOfDay(config.endDate) : asOf;
   const history = await FitnessHistory.find({ userId: participant.userId, date: { $gte: start, $lte: end } })
     .sort({ date: 1 })
     .lean();
@@ -135,7 +129,7 @@ async function finalizeV2Days(challenges, { asOf = new Date() } = {}) {
   // Day D is final once D+1 00:00 + 48h has passed, i.e. D <= today - 3.
   const todayN = dayNumber(toYmd(asOf));
   const daysAfter = Math.ceil(SCORING_V2.FINALIZE_AFTER_HOURS / 24) + 1;
-  const cutoff = ymdToLocalDate(fromDayNumber(todayN - daysAfter + 1)); // exclusive
+  const cutoff = startOfDay(fromDayNumber(todayN - daysAfter + 1)); // exclusive
   const res = await FitnessHistory.updateMany(
     {
       userId: { $in: [...userIds] },
@@ -153,12 +147,10 @@ module.exports = {
   isV2,
   scoreParticipant,
   scoreFields,
-  ymdToLocalDate,
   recountV2Participant,
   recountV2Challenge,
   finalizeV2Days,
   historyToEngineInput,
   toYmd,
-  ymdToLocalDate,
   isOnWeighInDay,
 };

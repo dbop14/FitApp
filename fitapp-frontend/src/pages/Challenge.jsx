@@ -14,6 +14,7 @@ import EmptyState from '../components/ui/EmptyState'
 import { fetchWithAuth, getApiUrl, authHeaders } from '../utils/apiService'
 import { useChallenges } from '../hooks/useChallenges'
 import { weighInDayNote } from '../utils/weighIn'
+import { isChallengeOver, rankingsTitle } from '../utils/challengeDays'
 
 /**
  * Challenge Page - Shows active and completed challenges
@@ -51,42 +52,9 @@ const Challenge = () => {
       return { userChallenges: [], completedChallenges: [] }
     }
     
-    const now = new Date()
-    const parseLocalDate = (dateString) => {
-      if (!dateString) return null
-      // If the string contains 'T' (datetime format), parse it directly as ISO datetime
-      if (dateString.includes('T')) {
-        return new Date(dateString)
-      }
-      // For date-only strings (YYYY-MM-DD), parse as local midnight
-      const dateMatch = dateString.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-      if (dateMatch) {
-        return new Date(parseInt(dateMatch[1]), parseInt(dateMatch[2]) - 1, parseInt(dateMatch[3]))
-      }
-      // Fallback to standard Date parsing
-      return new Date(dateString)
-    }
-    
-    const active = challengesData.filter(challenge => {
-      if (!challenge || challenge._deleted) return false
-      if (!challenge.endDate) {
-        return true
-      }
-      const endDate = parseLocalDate(challenge.endDate)
-      // For date-only strings, use end of day (23:59:59.999) for comparison
-      const isDateOnly = !challenge.endDate.includes('T')
-      const endOfDay = isDateOnly ? new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), 23, 59, 59, 999) : endDate
-      return endOfDay >= now
-    })
-    
-    const completed = challengesData.filter(challenge => {
-      if (!challenge || challenge._deleted || !challenge.endDate) return false
-      const endDate = parseLocalDate(challenge.endDate)
-      // For date-only strings, use end of day (23:59:59.999) for comparison
-      const isDateOnly = !challenge.endDate.includes('T')
-      const endOfDay = isDateOnly ? new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), 23, 59, 59, 999) : endDate
-      return endOfDay < now
-    })
+    const existing = challengesData.filter(challenge => challenge && !challenge._deleted)
+    const active = existing.filter(challenge => !isChallengeOver(challenge))
+    const completed = existing.filter(isChallengeOver)
     
     return { userChallenges: active, completedChallenges: completed }
   })()
@@ -528,22 +496,7 @@ const Challenge = () => {
       return
     }
 
-    // Parse endDate - handle both date-only and datetime strings
-    const parseLocalDate = (dateString) => {
-      if (!dateString) return null
-      // If the string contains 'T' (datetime format), parse it directly as ISO datetime
-      if (dateString.includes('T')) {
-        return new Date(dateString)
-      }
-      // For date-only strings (YYYY-MM-DD), parse as local midnight
-      const dateMatch = dateString.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-      if (dateMatch) {
-        return new Date(parseInt(dateMatch[1]), parseInt(dateMatch[2]) - 1, parseInt(dateMatch[3]))
-      }
-      // Fallback to standard Date parsing
-      return new Date(dateString)
-    }
-    if (challenge.endDate && parseLocalDate(challenge.endDate) < new Date()) {
+    if (isChallengeOver(challenge)) {
       // Completed challenge - show details in modal
       console.log('📊 Viewing completed challenge:', challenge.name)
       setSelectedCompletedChallenge(challenge)
@@ -609,7 +562,7 @@ const Challenge = () => {
     const endDate = parseLocalDate(challenge.endDate)
     const now = new Date()
     
-    if (endDate < now) {
+    if (isChallengeOver(challenge)) {
       return 'Completed'
     } else if (endDate.getTime() - now.getTime() < 7 * 24 * 60 * 60 * 1000) {
       return 'Ending Soon'
@@ -997,7 +950,7 @@ const Challenge = () => {
             </div>
             {completedChallengeRankings.length > 0 && (
               <div>
-                <h4 className="section-title mb-2">Final rankings</h4>
+                <h4 className="section-title mb-2">{rankingsTitle(selectedCompletedChallenge)}</h4>
                 <ol className="overflow-hidden rounded-xl border border-line list-divided">
                   {completedChallengeRankings.map((participant, index) => (
                     <li key={participant.userId} className="flex items-center justify-between gap-3 px-3 py-2.5">

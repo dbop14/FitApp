@@ -10,9 +10,9 @@
 const Challenge = require('../../models/Challenge');
 const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const FitnessHistory = require('../../models/FitnessHistory');
-const { scoreParticipant, scoreFields, ymdToLocalDate } = require('./recountV2');
+const { scoreParticipant, scoreFields } = require('./recountV2');
 const { applyStartingWeight } = require('./startingWeight');
-const { toYmd, addDays, challengeDay, officialAt, isPastOfficialAt } = require('./officialResult');
+const { toYmd, startOfDay, addDays, challengeDay, officialAt, isPastOfficialAt } = require('./officialResult');
 
 const DEFAULT_STEP_GOAL = 10000;
 
@@ -21,7 +21,7 @@ const DEFAULT_STEP_GOAL = 10000;
 async function finalClassicFields(challenge, participant) {
   const rows = await FitnessHistory.find({
     userId: participant.userId,
-    date: { $lt: ymdToLocalDate(addDays(challengeDay(challenge.endDate), 1)) },
+    date: { $lt: startOfDay(addDays(challengeDay(challenge.endDate), 1)) },
   }).sort({ date: 1 }).lean();
 
   const stepGoal = challenge.stepGoal > 0 ? challenge.stepGoal : DEFAULT_STEP_GOAL;
