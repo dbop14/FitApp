@@ -7,7 +7,7 @@ This feature allows users to upload profile photos when creating challenges, and
 
 ### 1. Photo Upload During Challenge Creation
 - Users can upload a photo when creating a new challenge
-- Supported formats: JPG, PNG, GIF
+- Supported formats: JPG, PNG, GIF, WebP (the app converts other photos, such as HEIC, when the browser can open them)
 - Maximum file size: 5MB
 - Photo preview before upload
 - Option to remove selected photo before submission
@@ -33,8 +33,8 @@ This feature allows users to upload profile photos when creating challenges, and
 
 #### 2. File Upload Middleware (`middleware/upload.js`)
 - Uses Multer for file handling
-- Configures storage to `uploads/challenges/` directory
-- File filtering for images only
+- Stores photos in `uploads/challenges/`, creating the folder when it is missing
+- Checks the file's content and picks the stored extension itself; the client's name and type are ignored. SVG is refused
 - 5MB file size limit
 - Unique filename generation
 
@@ -46,6 +46,7 @@ This feature allows users to upload profile photos when creating challenges, and
 #### 4. Static File Serving
 - Added `/uploads` route to serve uploaded files
 - Photos accessible via `/uploads/challenges/filename.ext`
+- Sent with `nosniff` and a policy that stops any file from running as a page
 
 ### Frontend Changes
 
@@ -53,7 +54,7 @@ This feature allows users to upload profile photos when creating challenges, and
 - Added photo upload field with preview
 - File validation and error handling
 - Photo upload after challenge creation
-- Graceful fallback if photo upload fails
+- If only the photo fails, the challenge is kept and the user is told to add a photo later
 
 #### 2. ChallengePhotoManager Component
 - Admin interface for photo management
@@ -74,12 +75,7 @@ cd fitapp-backend
 npm install multer
 ```
 
-### 2. Create Upload Directory
-```bash
-mkdir -p uploads/challenges
-```
-
-### 3. Ensure Proper Permissions
+### 2. Ensure Proper Permissions
 - Backend container needs write access to uploads directory
 - Frontend needs access to backend API for photo serving
 
@@ -100,10 +96,9 @@ mkdir -p uploads/challenges
 ## Security Features
 
 - Admin-only access control for photo updates
-- File type validation (images only)
+- File type validation by content (JPG, PNG, GIF, WebP)
 - File size limits (5MB max)
 - Secure file naming (prevents path traversal)
-- Automatic cleanup of old files
 
 ## Error Handling
 
