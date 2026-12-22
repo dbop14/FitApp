@@ -5,15 +5,9 @@ const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const FitnessHistory = require('../../models/FitnessHistory');
 const SCORING_V2 = require('../../config/scoringV2');
 const { scoreChallengeV2, dayNumber, fromDayNumber } = require('./scoreChallengeV2');
+const { toYmd } = require('./officialResult');
 
 const APP_TIMEZONE = () => process.env.APP_TIMEZONE || 'America/New_York';
-
-// FitnessHistory.date is local midnight; read it as a calendar day in APP_TIMEZONE.
-function toYmd(date) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: APP_TIMEZONE(), year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(new Date(date));
-}
 
 function weekdayName(ymd) {
   return ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][
@@ -49,7 +43,7 @@ function historyToEngineInput(history, challenge) {
   const weighIns = [];
   const weighInDay = challenge.weighInDay ? String(challenge.weighInDay).toLowerCase() : null;
   for (const h of history) {
-    const date = toYmd(h.date);
+    const date = toYmd(h.date); // stored as local midnight
     // A weight-only manual row has steps defaulted to 0; that is "no step data", not zero.
     const weightOnly = h.source === 'manual' && !h.steps && !h.effortPoints && !h.strengthSessions;
     days.push({
