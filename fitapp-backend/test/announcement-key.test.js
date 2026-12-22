@@ -52,6 +52,14 @@ test('overlapping posts of the same key are saved once', async () => {
   assert.equal(await ChatMessage.countDocuments({}), 1);
 });
 
+test('one failure to make the index does not block later Announcements', async () => {
+  const { createIndexes } = ChatMessage;
+  ChatMessage.createIndexes = async () => { throw new Error('MongoDB hiccup'); };
+  try { assert.equal((await post(card())).status, 500); } finally { ChatMessage.createIndexes = createIndexes; }
+  assert.equal(await ChatMessage.countDocuments({}), 0);
+  assert.equal((await post(card())).status, 201);
+});
+
 test('messages without a key are not limited', async () => {
   for (let i = 0; i < 2; i += 1) assert.equal((await post(card({ announcementKey: undefined }))).status, 201);
   assert.equal(await ChatMessage.countDocuments({}), 2);
