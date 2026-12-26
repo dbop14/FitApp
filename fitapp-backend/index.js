@@ -56,7 +56,7 @@ const { hasTypedWeight, TYPED_WEIGHT, syncedDay, uploadedWeightSource, moveTyped
 const { startStoring, hasDeleted, refuseDeleted } = require('./services/health/legacyStorage');
 
 const mongoose = require('mongoose');
-const { router: leaderboardRoutes } = require('./routes/leaderboard');
+const leaderboardRoutes = require('./routes/leaderboard');
 const userRoutes = require('./routes/user');
 const authRoutes = require('./routes/auth');
 const challengeRoutes = require('./routes/challenge');
@@ -2469,7 +2469,8 @@ app.post('/api/save-user', authenticateJWT, async (req, res) => {
   }
 });
 
-// Debug endpoint to check user's challenge participation
+// Debug endpoint to check user's challenge participation. Like the other App Admin routes
+// it never returns weights: those go only to the User they belong to (docs/adr/0004).
 app.get('/api/debug/user/:googleId', authenticateJWT, requireAdmin, async (req, res) => {
   const { googleId } = req.params;
   try {
@@ -2484,8 +2485,6 @@ app.get('/api/debug/user/:googleId', authenticateJWT, requireAdmin, async (req, 
         challengeName: challenge?.name || 'Unknown',
         stepGoal: challenge?.stepGoal || 'Unknown',
         participantPoints: participation.points,
-        startingWeight: participation.startingWeight,
-        lastWeight: participation.lastWeight,
         lastStepDate: participation.lastStepDate,
         lastStepCount: participation.lastStepCount
       });
@@ -2497,7 +2496,6 @@ app.get('/api/debug/user/:googleId', authenticateJWT, requireAdmin, async (req, 
         name: user.name,
         email: user.email,
         steps: user.steps,
-        weight: user.weight,
         lastSync: user.lastSync
       } : null,
       participations: challenges
@@ -3269,10 +3267,11 @@ app.post('/api/admin/fix-weight-date', authenticateJWT, requireAdmin, async (req
     if (!newEntry) {
       return res.status(404).json({ error: `No manual entry found for ${oldDateStr}` });
     }
+    const { weight, weightSource, ...entry } = newEntry.toObject();
     return res.json({
       success: true,
-      message: `Moved entry from ${oldDateStr} to ${newDateStr} with weight ${newEntry.weight} lbs`,
-      newEntry
+      message: `Moved entry from ${oldDateStr} to ${newDateStr}`,
+      newEntry: entry
     });
   } catch (err) {
     console.error('Error fixing weight date:', err);
@@ -3363,11 +3362,10 @@ app.post('/api/admin/add-historical-weight', authenticateJWT, requireAdmin, asyn
     
     res.json({
       success: true,
-      message: `Successfully added historical weight entry: ${weight} lbs on ${date.toISOString()}`,
-      logMessage: `On ${dateStr}, ${userName} logged a weight of ${weight} lbs`,
+      message: `Successfully added historical weight entry on ${date.toISOString()}`,
+      logMessage: `On ${dateStr}, ${userName} logged a weight`,
       userId: userId,
       userName: userName,
-      weight: weight,
       date: date.toISOString(),
       formattedDate: dateStr,
       participantsUpdated: participants.length
@@ -3434,11 +3432,9 @@ app.post('/api/admin/update-starting-weight', authenticateJWT, requireAdmin, asy
     
     res.json({
       success: true,
-      message: `Successfully updated starting weight to ${weightValue} lbs`,
+      message: 'Successfully updated starting weight',
       participant: {
         userId: participant.userId,
-        startingWeight: participant.startingWeight,
-        lastWeight: participant.lastWeight,
         weightLossPoints: participant.weightLossPoints,
         totalPoints: participant.points
       }

@@ -39,7 +39,7 @@ const UserSchema = new mongoose.Schema({
 
   // Google Health API (additive). oauthType says which health integration the user
   // is on: unset/'fitbit' = legacy Fitbit or Google Fit, 'google' = Google Health.
-  // These tokens are separate from the sign-in tokens above.
+  // These tokens are separate from the Google Fit grant above (accessToken, refreshToken).
   oauthType: { type: String, enum: ['fitbit', 'google'] },
   googleHealthAccessToken: connectionToken,
   googleHealthRefreshToken: connectionToken,
