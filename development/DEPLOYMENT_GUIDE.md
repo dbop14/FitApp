@@ -167,6 +167,6 @@ docker-compose restart
 After successful deployment:
 - ✅ Test your application at http://localhost:5173
 - ✅ Make code changes and see them reflect immediately
-- ✅ Commit changes to `develop` branch when ready
-- ✅ Deploy to production when ready for users
+- ✅ Commit changes to a feature branch and open a pull request to `main` (see [DEVELOPMENT_WORKFLOW.md](../docs/DEVELOPMENT_WORKFLOW.md))
+- ✅ Deploy to production from `main` when ready for users
 

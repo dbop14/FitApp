@@ -86,8 +86,8 @@ See `.env.example` for all required environment variables. Copy it to `.env` and
 1. Make changes to code in `../fitapp-backend`, `../fitapp-frontend`, or `../fitapp-bot`
 2. Changes are automatically reflected (hot reload)
 3. Test your changes locally
-4. Commit to `develop` branch when ready
-5. Merge to `main` when ready for production
+4. Commit to a feature branch started from `main`
+5. Open a pull request to `main`, and merge it once tested. Production builds from `main` (see [DEVELOPMENT_WORKFLOW.md](../docs/DEVELOPMENT_WORKFLOW.md))
 
 ## Troubleshooting
 

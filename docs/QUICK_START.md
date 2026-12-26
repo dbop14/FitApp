@@ -4,7 +4,7 @@
 
 ✅ **Completed:**
 - Git repository initialized
-- Branching strategy set up (`main` and `develop` branches)
+- `main` set up as the only long-lived branch
 - `.gitignore` configured
 - `.env.example` template created
 - Version v1.0.0 tagged
@@ -14,64 +14,51 @@
 ### Starting Work on a New Feature
 
 ```bash
-# 1. Switch to develop and update
-git checkout develop
-git pull origin develop
+# 1. Start from an up-to-date main
+git checkout main
+git pull origin main
 
 # 2. Create feature branch
 git checkout -b feature/my-new-feature
 
 # 3. Make changes, commit frequently
-git add .
+git add <files>
 git commit -m "Add feature: description"
 
-# 4. Push to remote (if using remote repository)
+# 4. Push the branch to GitHub
 git push -u origin feature/my-new-feature
 ```
 
 ### Finishing a Feature
 
 ```bash
-# 1. Ensure all changes are committed
+# 1. Ensure all changes are committed and pushed
 git status
+git push
 
-# 2. Switch to develop and merge
-git checkout develop
-git merge feature/my-new-feature
+# 2. Open a pull request to main, and merge it once tested
+gh pr create --base main
 
-# 3. Push develop
-git push origin develop
-
-# 4. Delete feature branch
+# 3. Update main and delete the feature branch
+git checkout main
+git pull origin main
 git branch -d feature/my-new-feature
+git push origin --delete feature/my-new-feature
 ```
 
 ### Deploying to Production
 
+Production builds from `main` on GitHub, so merge the pull request first.
+
 ```bash
-# 1. Create release branch
-git checkout develop
-git checkout -b release/v1.1.0
-
-# 2. Test, update version numbers, CHANGELOG.md
-
-# 3. Merge to main
+# 1. Tag the release (version numbers and CHANGELOG.md are updated in the pull request)
 git checkout main
-git merge release/v1.1.0
+git pull origin main
 git tag -a v1.1.0 -m "Release v1.1.0"
-git push origin main --tags
+git push origin v1.1.0
 
-# 4. Merge back to develop
-git checkout develop
-git merge release/v1.1.0
-git push origin develop
+# 2. Deploy (see production/README.md)
 ```
-
-## Current Branch Status
-
-- **Current Branch**: `develop` (for ongoing development)
-- **Production Branch**: `main` (tagged as v1.0.0)
-- **Next Steps**: Create feature branches from `develop` for new work
 
 ## Environment Setup
 
@@ -81,6 +68,6 @@ git push origin develop
 
 ## Need Help?
 
-- See `docs/DEVELOPMENT_WORKFLOW.md` for detailed workflow
+- See [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md) for the detailed workflow
 - See `CHANGELOG.md` for version history
 

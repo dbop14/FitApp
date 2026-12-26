@@ -33,4 +33,4 @@ Before changing anything, know that:
 
 Run tests with `npm test` in `fitapp-backend/` and `fitapp-bot/`.
 
-Branch from `main` and open a pull request back to `main`; there is no `develop` step, even where older docs mention one. Production builds from `main` on GitHub. See `docs/DEVELOPMENT_WORKFLOW.md`.
+Branch from `main` and open a pull request back to `main`; there is no `develop` branch. Production builds from `main` on GitHub. See `docs/DEVELOPMENT_WORKFLOW.md`.

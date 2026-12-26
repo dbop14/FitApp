@@ -85,14 +85,14 @@ docker-compose restart backend
 
 3. Test your changes
 
-4. Commit to `develop` branch:
+4. Commit to a feature branch started from `main`:
    ```bash
-   git add .
+   git add <files>
    git commit -m "Your changes"
-   git push origin develop
+   git push -u origin feature/your-feature-name
    ```
 
-5. When ready, merge to `main` for production
+5. Open a pull request to `main`, and merge it once tested. Production builds from `main`. See [DEVELOPMENT_WORKFLOW.md](../docs/DEVELOPMENT_WORKFLOW.md).
 
 ## Troubleshooting
 

@@ -12,7 +12,7 @@ main (production)
 
 `main` is the only long-lived branch. Production builds from it, so it should always be deployable. All other branches are short-lived: they start from `main`, merge back through a pull request, and are then deleted.
 
-There is no `develop` branch in this workflow. Older docs may still mention one.
+There is no `develop` branch.
 
 ## Workflow
 
