@@ -30,15 +30,11 @@ A remote repository is a copy of your Git repository hosted on a service like Gi
    ```
    Replace `YOUR_USERNAME` with your GitHub username.
 
-4. **Push your branches and tags**
+4. **Push `main` and your tags**
    ```bash
    # Push main branch
    git checkout main
    git push -u origin main
-   
-   # Push develop branch
-   git checkout develop
-   git push -u origin develop
    
    # Push all tags
    git push origin --tags
@@ -63,7 +59,7 @@ A remote repository is a copy of your Git repository hosted on a service like Gi
    git remote add origin https://gitlab.com/YOUR_USERNAME/fitapp.git
    ```
 
-4. **Push your branches and tags** (same as GitHub)
+4. **Push `main` and your tags** (same as GitHub)
 
 ### Option 3: Bitbucket
 
@@ -83,7 +79,7 @@ A remote repository is a copy of your Git repository hosted on a service like Gi
    git remote add origin https://bitbucket.org/YOUR_USERNAME/fitapp.git
    ```
 
-4. **Push your branches and tags** (same as GitHub)
+4. **Push `main` and your tags** (same as GitHub)
 
 ## Verify Remote Setup
 
@@ -114,22 +110,22 @@ git remote -v
 
 ```bash
 # Pull latest changes
-git pull origin develop
-
-# Push your changes
-git push origin develop
+git checkout main
+git pull origin main
 
 # Create and push a feature branch
 git checkout -b feature/new-feature
-# ... make changes ...
+# ... make changes and commit them ...
 git push -u origin feature/new-feature
+
+# Open a pull request to main
+gh pr create --base main
 ```
 
 ## Current Status
 
 Your local repository is ready to push. You have:
 - ✅ `main` branch (tagged v1.0.0)
-- ✅ `develop` branch
 - ✅ All application code committed
 - ✅ Configuration files committed
 - ✅ Documentation committed

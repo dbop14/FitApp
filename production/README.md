@@ -65,12 +65,7 @@ The deployment script:
 
 When you want to deploy updates:
 
-1. **Merge to main branch:**
-   ```bash
-   git checkout main
-   git merge develop
-   git push origin main
-   ```
+1. **Merge your pull request into `main` on GitHub** (see [DEVELOPMENT_WORKFLOW.md](../docs/DEVELOPMENT_WORKFLOW.md)). Production builds from GitHub, so there is nothing to push by hand.
 
 2. **Update environment variables (if needed):**
    - Edit `.env` file in the `production/` directory
@@ -149,7 +144,7 @@ docker-compose restart backend
 
 ### Rebuild After Code Changes
 
-After pushing to `main` branch:
+After merging to `main` on GitHub:
 
 ```bash
 docker-compose build --no-cache
@@ -172,9 +167,8 @@ docker-compose up -d
 
 Before deploying to production:
 
-- [ ] All code tested on `develop` branch
-- [ ] Code merged to `main` branch
-- [ ] `main` branch pushed to GitHub
+- [ ] All code tested on the dev stack
+- [ ] Pull request merged to `main` on GitHub
 - [ ] `.env` file configured with production values
 - [ ] Environment variables verified
 - [ ] Ports are available

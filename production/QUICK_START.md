@@ -48,12 +48,7 @@
 
 When you want to deploy new code:
 
-1. **Merge to main branch:**
-   ```bash
-   git checkout main
-   git merge develop
-   git push origin main
-   ```
+1. **Merge your pull request into `main` on GitHub** (see [DEVELOPMENT_WORKFLOW.md](../docs/DEVELOPMENT_WORKFLOW.md)). Production builds from GitHub, so there is nothing to push by hand.
 
 2. **Update `.env` file if needed:**
    - If OAuth client changed, update `GOOGLE_CLIENT_ID` in `.env`
