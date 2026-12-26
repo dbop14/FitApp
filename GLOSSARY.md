@@ -99,10 +99,13 @@ Any recorded weight, on any day. Only one recorded on the Weigh-in Day is a Weig
 **Starting Weight**:
 The weight from a Participant's first Weigh-in in a Challenge, used as the baseline for Weight-loss Points. Classic is looser and also accepts a Weight Reading from another day.
 
+**Weight-loss Percentage**:
+The share of Starting Weight a Participant has lost, measured to the same weight as their Weight-loss Points. It never goes below 0, and it is all other Participants see of someone's weight.
+
 ### Health data
 
 **Data Source**:
-The service a User's steps, workouts and weight come from: Google Health or WHOOP.
+The service a User's steps, workouts and weight come from: Google Health, WHOOP or Oura.
 _Avoid_: Health source, provider, tracker
 
 **Legacy Source**:
