@@ -202,3 +202,22 @@ test('Classic still takes Starting Weight from any day, with no warning', async 
   assert.equal(res.participant.startingWeight, 205);
   assert.equal('notCounted' in res, false);
 });
+
+test('--apply counts the last day when the process runs in UTC, as in the production container', async () => {
+  const c = await seed({ participant: { startingWeight: 210 }, endDate: ymd(daysFromToday(0)) });
+  await history(-8, 200);
+  await FitnessHistory.create({ userId: 'u1', date: daysFromToday(0), steps: 10000, source: 'google-health' });
+  const script = require('node:path').join(__dirname, '..', 'scripts', 'checkStartingWeights.js');
+  const env = { ...process.env, TZ: 'UTC', MONGO_URI: process.env.MONGO_TEST_URI };
+  await require('node:util').promisify(require('node:child_process').execFile)(process.execPath, [script, '--apply'], { env });
+  const p = await stored();
+  assert.equal(p.startingWeight, 200);
+  assert.ok(p.stepPoints > 0, 'the steps from the last day score');
+  assert.ok(c);
+});
+
+test('"has weighed in" appears in the chat of a Challenge with no Matrix room', async () => {
+  const c = await seed();
+  await enter(c, -8, 200);
+  assert.equal(await ChatMessage.countDocuments({ challengeId: c._id.toString(), message: 'U has weighed in' }), 1);
+});

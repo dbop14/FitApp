@@ -48,7 +48,7 @@ Phase 0 left the challenge and leaderboard routes open. They now follow [ADR 000
 
 - Every challenge, leaderboard and chat route needs a signed-in User. Who is acting comes only from the JWT; IDs, names and emails in the body are ignored. The guards are in `middleware/challengeAccess.js` and `middleware/requireSelf.js`.
 - Only Participants can read a Challenge, its leaderboard or its chat. Only the Challenge Admin can edit it, change its photo or delete it. Weight and participation can only be changed by the User they belong to.
-- Joining (`POST /api/leaderboard/:challengeId/participants`) needs the Challenge Code. Looking a code up returns only the ID, name and start date.
+- Joining (`POST /api/leaderboard/:challengeId/participants`) needs the Challenge Code. Looking a code up returns only what the join screen shows: the ID, name, start date, Weigh-in Day and Scoring Mode. After 10 wrong codes in 15 minutes, a User has to wait.
 - The stored email decides Challenge membership in `user-challenges`, so it is now written only by Google sign-in, not by `save-user` or `userdata`.
 - `sync-google-fit`, `sync-step-points`, `user-data`, `user-rank` and everything under `/api/user` work only on the caller's own data.
 - Push notifications carry chat messages, so a device can only be subscribed for the signed-in User.

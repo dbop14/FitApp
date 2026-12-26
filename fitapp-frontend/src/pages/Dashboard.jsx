@@ -16,6 +16,7 @@ import { localYmd, weighInDayNote } from '../utils/weighIn'
 import { useUserData } from '../hooks/useUserData'
 import { useChallenges } from '../hooks/useChallenges'
 import { useQueryClient } from '@tanstack/react-query'
+import { isChallengeOver } from '../utils/challengeDays'
 
 /**
  * Dashboard Component - Refactored to align with unified design system
@@ -144,13 +145,7 @@ const Dashboard = () => {
       .filter(challenge => {
         if (!challenge || challenge._deleted) return false
         // Only include active challenges (not completed)
-        if (challenge.endDate) {
-          const now = new Date()
-          const endDate = new Date(challenge.endDate)
-          return endDate >= now
-        }
-        // Challenges without endDate are considered ongoing/active
-        return true
+        return !isChallengeOver(challenge)
       })
       .sort((a, b) => {
         if (!a.endDate && !b.endDate) return 0
@@ -223,8 +218,7 @@ const Dashboard = () => {
           } else {
             // Challenge exists - check if it's active and use the version from filtered list
             const contextChallengeInList = userChallenges.find(c => c._id === activeChallengeFromContext._id)
-            const now = new Date()
-            const isContextChallengeActive = !contextChallengeInList?.endDate || new Date(contextChallengeInList.endDate) >= now
+            const isContextChallengeActive = !isChallengeOver(contextChallengeInList)
             
             if (isContextChallengeActive && contextChallengeInList) {
               // Use the version from userChallenges (filtered list) to ensure latest data

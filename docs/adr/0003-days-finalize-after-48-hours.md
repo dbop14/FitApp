@@ -8,4 +8,5 @@ The result doesn't wait for missing data. A day with no step data never finalize
 
 - The Winner is announced about three days after the end date, not the next morning.
 - The freeze is one final count (`services/scoring/freezeResult.js`). After it, no sync, weight edit or leaderboard view changes a score.
+- Nobody can join after the last day, or leave once the result is official. Otherwise a latecomer could win on old activity, or the runner-up could win because the Winner left.
 - Classic is unaffected: its result is official as soon as the Challenge ends.

@@ -262,3 +262,26 @@ test('a new Challenge will freeze', async () => {
   const { json } = await call('ann', 'POST', '/api/challenge', { name: 'New', startDate: day(1), endDate: day(9), stepGoal: 5000 });
   assert.equal(json.challenge.autoFreeze, true);
 });
+
+for (const [mode, lastDay] of MODES) {
+  test(`${mode}: nobody can leave once the result is due, so the Winner stays the Winner`, async () => {
+    const c = await seed(mode, lastDay, { users: ['ann', 'win', 'bob'] });
+    await log('win', lastDay, { steps: 20000 });
+    await freezeDueResults();
+    assert.equal((await call('win', 'DELETE', `/api/leaderboard/${c._id}/participants/win`)).status, 409);
+    assert.deepEqual((await standings(c)).winners, ['win']);
+  });
+
+  test(`${mode}: nobody can join after the last day`, async () => {
+    const c = await seed(mode, -1);
+    await User.create({ googleId: 'late', name: 'late', email: 'late@example.com' });
+    const res = await call('late', 'POST', `/api/leaderboard/${c._id}/participants`, { challengeCode: 'CODE' });
+    assert.equal(res.status, 409);
+    assert.equal(await ChallengeParticipant.countDocuments({ userId: 'late' }), 0);
+  });
+}
+
+test('v2: leaving is still possible during the 48 hours', async () => {
+  const c = await seed('v2', -1, { users: ['ann', 'bob'] });
+  assert.equal((await call('bob', 'DELETE', `/api/leaderboard/${c._id}/participants/bob`)).status, 200);
+});

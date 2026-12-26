@@ -39,9 +39,9 @@ This feature allows users to upload profile photos when creating challenges, and
 - Unique filename generation
 
 #### 3. New API Endpoints
-- `POST /api/challenge/:challengeId/photo` - Upload new photo (admin only)
-- `PUT /api/challenge/:challengeId/photo` - Update photo (admin only)
-- `DELETE /api/challenge/:challengeId/photo` - Delete photo (admin only)
+- `POST /api/challenge/:challengeId/photo` - Upload new photo (Challenge Admin only)
+- `PUT /api/challenge/:challengeId/photo` - Update photo (Challenge Admin only)
+- `DELETE /api/challenge/:challengeId/photo` - Delete photo (Challenge Admin only)
 
 #### 4. Static File Serving
 - Added `/uploads` route to serve uploaded files

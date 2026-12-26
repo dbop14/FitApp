@@ -7,6 +7,8 @@ import Icon from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
 import EmptyState from '../components/ui/EmptyState'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
+import { isChallengeOver, rankingsTitle } from '../utils/challengeDays'
+import { isChallengeAdmin } from '../utils/challengeAdmin'
 
 /**
  * Completed Challenges Page - Shows all completed challenges
@@ -50,30 +52,8 @@ const CompletedChallenges = () => {
         console.log('✅ Fetched user challenges for completed page:', challenges)
         
         // Filter for only completed challenges and ensure they have required properties
-        const now = new Date()
-        // Helper to parse date string as local date (not UTC)
-        const parseLocalDate = (dateString) => {
-          if (!dateString) return null
-          // If the string contains 'T' (datetime format), parse it directly as ISO datetime
-          if (dateString.includes('T')) {
-            return new Date(dateString)
-          }
-          const dateMatch = dateString.match(/^(\d{4})-(\d{2})-(\d{2})/)
-          if (dateMatch) {
-            // Create date in local timezone (not UTC)
-            return new Date(parseInt(dateMatch[1]), parseInt(dateMatch[2]) - 1, parseInt(dateMatch[3]))
-          }
-          return new Date(dateString)
-        }
         const completed = challenges
-          .filter(challenge => {
-            if (!challenge || !challenge.endDate || challenge._deleted) return false
-            const endDate = parseLocalDate(challenge.endDate)
-            // For date-only strings, use end of day (23:59:59.999) for comparison
-            const isDateOnly = !challenge.endDate.includes('T')
-            const endOfDay = isDateOnly ? new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate(), 23, 59, 59, 999) : endDate
-            return endOfDay < now
-          })
+          .filter(challenge => challenge && !challenge._deleted && isChallengeOver(challenge))
           .map(challenge => ({
             ...challenge,
             // Ensure required properties exist with fallbacks
@@ -215,7 +195,7 @@ const CompletedChallenges = () => {
 
   return (
     <>
-      <PageHeader title="Completed challenges" subtitle="Final results" back="/challenges" />
+      <PageHeader title="Completed challenges" subtitle="Results" back="/challenges" />
 
       <div className="page">
         {completedChallenges.length === 0 ? (
@@ -258,7 +238,7 @@ const CompletedChallenges = () => {
                       {formatDate(challenge.startDate)} – {formatDate(challenge.endDate)}
                     </p>
                   </div>
-                  {challenge._id && (
+                  {isChallengeAdmin(challenge, user) && (
                     <button
                       onClick={(e) => handleDeleteChallenge(challenge, e)}
                       className="icon-btn -mr-2 -mt-1 text-red-600 hover:bg-red-50 hover:text-red-700"
@@ -298,7 +278,7 @@ const CompletedChallenges = () => {
                 {formatDate(selectedChallenge.startDate)} – {formatDate(selectedChallenge.endDate)}
               </span>
             </div>
-            <h3 className="section-title mb-2">Final rankings</h3>
+            <h3 className="section-title mb-2">{rankingsTitle(selectedChallenge)}</h3>
             {challengeRankings.length > 0 ? (
               <ol className="overflow-hidden rounded-xl border border-line list-divided">
                 {challengeRankings.map((participant, index) => {

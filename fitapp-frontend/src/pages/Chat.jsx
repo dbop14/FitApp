@@ -11,6 +11,7 @@ import Avatar from '../components/ui/Avatar';
 import EmptyState from '../components/ui/EmptyState';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import ThemeToggle from '../components/ui/ThemeToggle';
+import { isChallengeOver } from '../utils/challengeDays';
 
 // Bot / user avatar beside a message
 const MessageAvatar = ({ isBot, src, name }) =>
@@ -467,8 +468,8 @@ const Chat = () => {
       
       if (response.ok) {
         const data = await response.json();
-        const active = data.filter(c => new Date(c.endDate) >= new Date());
-        const completed = data.filter(c => new Date(c.endDate) < new Date());
+        const active = data.filter(c => !isChallengeOver(c));
+        const completed = data.filter(isChallengeOver);
         
         setUserChallenges(active);
         setCompletedChallenges(completed);
@@ -751,7 +752,7 @@ const Chat = () => {
 
   // Chat view - when a challenge is selected
   if (viewingChat && activeChallenge) {
-    const challengeEnded = new Date(activeChallenge.endDate) < new Date();
+    const challengeEnded = isChallengeOver(activeChallenge);
 
     return (
       <div className="fixed inset-0 flex flex-col overflow-hidden bg-canvas md:left-sidebar-rail lg:left-sidebar">
