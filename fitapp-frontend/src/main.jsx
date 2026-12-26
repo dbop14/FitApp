@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import './index.css'
 import App from './App.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
+import { startUpdateChecks } from './utils/appUpdate'
 
 // Create a query client with default options
 const queryClient = new QueryClient({
@@ -103,116 +104,5 @@ if (!rootElement) {
   }
 }
 
-// Register service worker for PWA notifications + smart automatic updates
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    const swUrl = '/sw.js';
-    let registration = null;
-    let updateCheckInterval = null;
-
-    navigator.serviceWorker.register(swUrl)
-      .then((reg) => {
-        registration = reg;
-        console.log('✅ Service Worker registered successfully:', reg.scope);
-
-        // Guard to avoid multiple reloads, and never reload more than once per
-        // 30 seconds (prevents a reload loop if the browser keeps swapping workers)
-        let refreshing = false;
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (refreshing) return;
-          try {
-            const last = Number(sessionStorage.getItem('fitapp_sw_reload_at') || 0);
-            if (Date.now() - last < 30000) {
-              console.log('Controller changed again within 30s, not reloading');
-              return;
-            }
-            sessionStorage.setItem('fitapp_sw_reload_at', String(Date.now()));
-          } catch {
-            // storage unavailable: fall through to a single reload
-          }
-          refreshing = true;
-          console.log('Controller changed, reloading to latest version...');
-          window.location.reload();
-        });
-
-        // Check for updates periodically (every 5 minutes)
-        const checkForUpdates = () => {
-          if (registration) {
-            registration.update().catch(() => {});
-          }
-        };
-        
-        // Initial update check
-        checkForUpdates();
-        
-        // Set up periodic update checks (every 5 minutes)
-        updateCheckInterval = setInterval(checkForUpdates, 5 * 60 * 1000);
-
-        // Check for updates when user navigates (route changes)
-        let navigationCheckTimeout = null;
-        const checkOnNavigation = () => {
-          if (navigationCheckTimeout) clearTimeout(navigationCheckTimeout);
-          navigationCheckTimeout = setTimeout(() => {
-            if (registration && registration.waiting) {
-              console.log('🔄 Update available, applying on navigation...');
-              registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-            } else {
-              checkForUpdates();
-            }
-          }, 1000);
-        };
-
-        // Listen for route changes (React Router navigation)
-        window.addEventListener('popstate', checkOnNavigation);
-        
-        // Also check when visibility changes (user returns to tab)
-        document.addEventListener('visibilitychange', () => {
-          if (!document.hidden) {
-            checkForUpdates();
-            if (registration && registration.waiting) {
-              console.log('🔄 Update available, applying after visibility change...');
-              registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-            }
-          }
-        });
-
-        // When a new SW is installed, apply it immediately so controllerchange triggers reload
-        registration.onupdatefound = () => {
-          const newWorker = registration.installing;
-          if (!newWorker) return;
-
-          newWorker.addEventListener('statechange', () => {
-            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              console.log('🔄 Update available, applying and refreshing...');
-              newWorker.postMessage({ type: 'SKIP_WAITING' });
-            }
-          });
-        };
-
-        // Check if service worker is active
-        if (registration.active) {
-          console.log('✅ Service Worker is active');
-        } else if (registration.installing) {
-          console.log('⏳ Service Worker is installing...');
-          registration.installing.addEventListener('statechange', (e) => {
-            if (e.target.state === 'activated') {
-              console.log('✅ Service Worker activated');
-            }
-          });
-        } else if (registration.waiting) {
-          console.log('⏳ Service Worker is waiting, applying and refreshing...');
-          registration.waiting.postMessage({ type: 'SKIP_WAITING' });
-        }
-
-        // Cleanup on page unload
-        window.addEventListener('beforeunload', () => {
-          if (updateCheckInterval) {
-            clearInterval(updateCheckInterval);
-          }
-        });
-      })
-      .catch((err) => {
-        console.error('❌ Service Worker registration failed:', err);
-      });
-  });
-}
+// Service worker (push notifications, offline copy) and automatic updates
+window.addEventListener('load', startUpdateChecks)
