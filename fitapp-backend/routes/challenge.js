@@ -21,7 +21,7 @@ const deleteChallenge = require('../services/deleteChallenge');
 const { sourceToLock } = require('../services/health/sourceLock');
 const { savePhoto } = require('../middleware/upload');
 const { limitCodeGuesses } = require('../middleware/codeGuessLimit');
-const { leaderboardFor } = require('./leaderboard');
+const { leaderboardFor } = require('../services/scoring/leaderboard');
 
 // Matrix client for creating rooms - will be authenticated on first use
 let matrixClient = null;

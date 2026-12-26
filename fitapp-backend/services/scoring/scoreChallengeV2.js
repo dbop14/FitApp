@@ -59,6 +59,14 @@ function normalizeStepGoal(stepGoal, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+// The Weight-loss Points for a percentage lost, `days` days into the Challenge. Only so
+// much of it counts per week.
+function weightLossPoints(pctLost, days, config) {
+  const weeksElapsed = Math.ceil(days / 7);
+  const countedPct = Math.min(pctLost, config.WEIGHT_MAX_PCT_PER_WEEK * weeksElapsed);
+  return { points: Math.round(config.WEIGHT_POINTS_PER_PCT * countedPct + 1e-9), countedPct, weeksElapsed };
+}
+
 function scoreChallengeV2(days, weighIns, config) {
   const c = config;
   const timeZone = c.timeZone || process.env.APP_TIMEZONE || 'America/New_York';
@@ -151,9 +159,8 @@ function scoreChallengeV2(days, weighIns, config) {
     const latest = readings[readings.length - 1];
     const actualPctLost = Math.max(0, ((c.startingWeight - Number(latest.weight)) / c.startingWeight) * 100);
     const daysElapsed = Math.max(0, lastScoredN - startN + 1);
-    const weeksElapsed = Math.ceil(daysElapsed / 7);
-    const countedPct = Math.min(actualPctLost, c.WEIGHT_MAX_PCT_PER_WEEK * weeksElapsed);
-    totals.weightLoss = Math.round(c.WEIGHT_POINTS_PER_PCT * countedPct + 1e-9);
+    const { points, countedPct, weeksElapsed } = weightLossPoints(actualPctLost, daysElapsed, c);
+    totals.weightLoss = points;
     weight = { startingWeight: c.startingWeight, latestWeight: Number(latest.weight), latestDate: latest.date, actualPctLost: round2(actualPctLost), countedPct: round2(countedPct), weeksElapsed };
   }
 
@@ -178,4 +185,4 @@ function effortPointsForWorkout({ start, end, moderateMinutes = 0, vigorousMinut
   return moderateMinutes * config.MODERATE_EFFORT_PER_MIN + vigorousMinutes * config.VIGOROUS_EFFORT_PER_MIN;
 }
 
-module.exports = { scoreChallengeV2, effortPointsForWorkout, dayNumber, fromDayNumber };
+module.exports = { scoreChallengeV2, weightLossPoints, effortPointsForWorkout, dayNumber, fromDayNumber };
