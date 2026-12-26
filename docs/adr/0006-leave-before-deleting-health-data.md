@@ -12,11 +12,13 @@ We rejected two alternatives. Making people wait for the Challenge to end could 
 - Leaving must stay possible until the Official Result. If it is ever blocked earlier, people could be unable to delete their data in time.
 - The Source Lock survives deletion, so deleting is not a way to switch Data Source ([ADR-0002](0002-data-source-locks-during-points-v2.md)).
 - Someone who deletes and then rejoins may not get their deleted days back.
-- Only weights synced from that source are deleted. Weights typed in by hand stay. Some older weights could be either; the User chooses whether those go too.
+- Only weights synced from that source are deleted. Weights typed in by hand stay. Some weights could be either, such as a Starting Weight that matches no stored day; the User chooses whether those go too.
 - Steps and activity of unknown origin are deleted, because they may be from that source.
+- A running Classic Challenge also blocks deleting its Starting Weight, or the newest weight it scores from, when that weight is from before the Challenge. Otherwise typing a new Starting Weight could earn points.
 - The bot's cards about the User for the deleted days go too. Its step updates stay, because they list everyone.
+- Cards already copied to a Matrix room stay there: Matrix only holds copies ([ADR-0005](0005-announcements-do-not-depend-on-matrix.md)).
 - After the Official Result, final points, rank and Weight-loss Percentage stay, even when the weights behind them are deleted.
 - Covering Legacy Sources is a small exception to doing no new work on them, made for privacy.
 - Deleting a Legacy Source's data is final: FitApp refuses anything more from it, because old versions of the app may still upload Google Fit data (`fitapp-backend/services/health/legacyStorage.js`). Signing in again doesn't undo that.
-- Old uploads didn't name Google Fit, so days with their generic label, and weights of unknown origin, count as a reason to offer deleting Google Fit data.
+- Old uploads didn't name Google Fit, so days with their generic label, and weights of unknown origin (copies in Challenges included), count as a reason to offer deleting Google Fit data.
 - Google ends all of FitApp's grants at once when one token is revoked. So FitApp only drops its own copy of a Google Fit token while Google Health is connected, and of a Google Health token while the User is on Google Fit.

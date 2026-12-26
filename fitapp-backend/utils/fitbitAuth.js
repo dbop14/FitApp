@@ -1,5 +1,5 @@
 const { redactEmail } = require('./redact');
-const { startStoring } = require('../services/health/legacyStorage');
+const { storing } = require('../services/health/legacyStorage');
 /**
  * Helper function to ensure Fitbit OAuth tokens are valid and refresh proactively
  * Fitbit access tokens expire after 8 hours, refresh tokens last indefinitely
@@ -73,12 +73,10 @@ async function ensureValidFitbitTokens(user) {
         // This shouldn't happen per Fitbit API, but handle gracefully
         console.warn('⚠️ No new refresh token in response - old token may still be valid');
       }
-      const done = await startStoring(user.googleId, 'fitbit');
-      try {
+      await storing(async (startStoring) => {
+        await startStoring(user.googleId, 'fitbit');
         await user.save();
-      } finally {
-        done();
-      }
+      });
       
       const newExpiryHours = tokenData.expires_in ? Math.round(tokenData.expires_in / 3600) : 'unknown';
       console.log(`✅ Fitbit token refreshed successfully. New token expires in ${newExpiryHours} hours`);

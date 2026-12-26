@@ -1,7 +1,7 @@
 // The Weight-loss Percentage: all that other Participants see of someone's weight
 // (docs/adr/0004). Always give it the weights the Weight-loss Points came from.
 const SCORING_V2 = require('../../config/scoringV2');
-const { dayNumber } = require('./scoreChallengeV2');
+const { dayNumber, weightLossPoints } = require('./scoreChallengeV2');
 const { challengeDay } = require('./officialResult');
 
 const percentLost = (startingWeight, weight) => (
@@ -17,8 +17,7 @@ function weightLossPercentage(startingWeight, weight) {
 function finalPoints(challenge, lost) {
   if (challenge.scoringMode !== 'v2') return Math.round(lost);
   const days = dayNumber(challengeDay(challenge.endDate)) - dayNumber(challengeDay(challenge.startDate)) + 1;
-  const counted = Math.min(lost, SCORING_V2.WEIGHT_MAX_PCT_PER_WEEK * Math.ceil(days / 7));
-  return Math.round(SCORING_V2.WEIGHT_POINTS_PER_PCT * counted + 1e-9);
+  return weightLossPoints(lost, days, SCORING_V2).points;
 }
 
 // The percentage behind scores that are already final, from the weights stored with

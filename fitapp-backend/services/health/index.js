@@ -183,7 +183,7 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
   // that comes second finds its connection gone and stores nothing.
   await mongoose.connection.transaction(async (session) => {
     await writeRows(user.googleId, rows, adapter.name, { session });
-    // Current weight = newest stored weigh-in of any source (a manual entry on a
+    // Current weight = newest stored Weight Reading of any source (a manual entry on a
     // day beats the synced value), so it never goes stale or blank.
     latestWeight = (await latestStoredWeight(user.googleId, { session }))?.weight ?? null;
     // Keep the User summary fields current for existing screens.

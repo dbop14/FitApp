@@ -308,6 +308,46 @@ for (const [what, row, blocked, withUnknown] of [
   });
 }
 
+// Classic scores from the Starting Weight and the newest Weight Reading, whatever day they are from.
+for (const [what, rows, participant, blocked, withUnknown] of [
+  ['the Starting Weight', [[-7, 200, 'whoop'], [-6, 210, 'manual']], { startingWeight: 200, lastWeight: 210 }, true, true],
+  ['the newest weight', [[-8, 200, 'manual'], [-7, 190, 'whoop']], { startingWeight: 200, lastWeight: 190 }, true, true],
+  ['the only copy of the newest weight', [], { startingWeight: 200, lastWeight: 190 }, false, true],
+  ['a Starting Weight of unknown origin', [[-7, 210, 'whoop'], [-6, 190, 'manual']], { startingWeight: 200, lastWeight: 190 }, false, true],
+  ['a weight it doesn\'t score from', [[-8, 200, 'manual'], [-7, 195, 'whoop'], [-6, 190, 'manual']], { startingWeight: 200, lastWeight: 190 }, false, false],
+  ['the newest weight, without a Starting Weight', [[-7, 190, 'whoop']], { lastWeight: 190 }, false, false],
+]) {
+  test(`a running Classic Challenge, and ${what} from before it: ${blocked ? 'blocks' : withUnknown ? 'blocks only if ticked' : 'doesn\'t block'}`, async () => {
+    await user();
+    for (const [offset, weight, weightSource] of rows) await seed(offset, { weight, weightSource });
+    const c = await challenge({ from: -5, participant });
+    const names = async (query) => (await preview('whoop', query)).body.blocking.map((b) => b.name);
+    assert.deepEqual(await names(''), blocked ? ['Spring'] : []);
+    assert.deepEqual(await names('?unknownWeights=true'), withUnknown ? ['Spring'] : []);
+    assert.equal((await del('whoop', withUnknown ? '?unknownWeights=true' : '')).status, withUnknown ? 409 : 200);
+    if (!withUnknown) return;
+    await leave(c);
+    await deleted('whoop', '?unknownWeights=true');
+  });
+}
+
+test('a Classic Challenge that hasn\'t started, or is over, doesn\'t block for its weights', async () => {
+  await user();
+  await seed(-30, { weight: 200, weightSource: 'whoop' });
+  const participant = { startingWeight: 200, lastWeight: 200 };
+  await challenge({ from: 1, participant });
+  await challenge({ from: -20, to: -10, autoFreeze: undefined, participant });
+  await challenge({ from: -20, to: -10, officialResultAt: daysFromToday(-9), participant });
+  await deleted();
+});
+
+test('a Points v2 Starting Weight that may be the source\'s blocks if ticked', async () => {
+  await user({ ...GOOGLE, dataSource: 'google-health' });
+  await challenge({ mode: 'v2', from: -5, participant: { startingWeight: 200, startingWeightDate: at(-4), lockedSource: 'google-health' } });
+  assert.equal((await preview()).body.blocking.length, 0);
+  assert.equal((await del('whoop', '?unknownWeights=true')).status, 409);
+});
+
 test('the first and last day of a Challenge count, the days around it don\'t', async () => {
   await user();
   await challenge({ from: -5, to: 0 });
@@ -405,7 +445,7 @@ test('copies of a typed weight stay, and an open Challenge falls back to the new
     from: -40, to: -30, officialResultAt: daysFromToday(-29),
     participant: { startingWeight: 200, finalWeight: 190, lastWeight: 195, weightLossPercentage: 5, weightLossPoints: 5, points: 5 },
   });
-  const open = await challenge({ from: -10, participant: { startingWeight: 200, lastWeight: 185 } });
+  const open = await challenge({ from: 3, participant: { startingWeight: 200, lastWeight: 185 } });
   await deleted();
   const c = await record(closed);
   assert.deepEqual([c.startingWeight, c.finalWeight, c.lastWeight, c.weightLossPercentage, c.points], [200, undefined, 195, 5, 5]);
@@ -414,23 +454,69 @@ test('copies of a typed weight stay, and an open Challenge falls back to the new
   assert.equal((await storedUser()).weight, 195);
 });
 
-test('a copy of a reading that a later sync replaced goes too', async () => {
-  await user({ weight: 189.5 });
-  await seed(-20, { weight: 189.5, weightSource: 'whoop' });
-  await seed(-19, { weight: 192, weightSource: 'manual' });
-  const c = await challenge({ from: -30, to: -20, officialResultAt: daysFromToday(-19), participant: { lastWeight: 190.1, weightLossPercentage: null } });
+const typeWeight = async (c, weight, offset = 0) => assert.equal(
+  (await call('PUT', `/api/challenge/${c._id}/participant/u1/weight`, { weight, date: at(offset) })).status, 200);
+
+test('a Starting Weight typed over on the same day stays unless the User says so', async () => {
+  await user();
+  await seed(-20, { weight: 205, weightSource: 'whoop' });
+  const c = await challenge({ from: -5 });
+  await typeWeight(c, 200);
+  await typeWeight(c, 190);
+  assert.equal((await record(c)).startingWeight, 200);
+  assert.equal((await preview()).body.unknownWeights, 1);
   await deleted();
-  assert.equal((await record(c)).lastWeight, undefined);
-  assert.equal((await record(c)).weightLossPercentage, null);
+  assert.deepEqual([(await record(c)).startingWeight, (await record(c)).lastWeight, (await storedUser()).weight], [200, 190, 190]);
 });
 
-test('copies stay when the source never gave a weight', async () => {
-  await user({ weight: 190 });
-  await seed(-20, { steps: 5000, stepsSource: 'whoop' });
-  const c = await challenge({ from: 3, participant: { lastWeight: 190 } }); // typed when joining
+test('a Starting Weight set by an App Admin stays unless the User says so', async () => {
+  await user();
+  await seed(-20, { weight: 205, weightSource: 'whoop' });
+  await seed(-1, { weight: 190, weightSource: 'manual' });
+  const c = await challenge({ from: -5, participant: { startingWeight: 201, lastWeight: 190 } });
+  const res = await call('POST', '/api/admin/update-starting-weight', { userId: 'u1', challengeId: String(c._id), startingWeight: 199 }, 'admin-google-id');
+  assert.equal(res.status, 200);
+  assert.equal((await preview()).body.unknownWeights, 1);
   await deleted();
-  assert.equal((await record(c)).lastWeight, 190);
-  assert.equal((await storedUser()).weight, 190);
+  assert.equal((await record(c)).startingWeight, 199);
+});
+
+test('copies that match no stored weight count once each, and go only if the User says so', async () => {
+  await user({ weight: 189.5 });
+  await seed(-20, { weight: 191, weightSource: 'whoop' });
+  await seed(-19, { weight: 192, weightSource: 'manual' });
+  await seed(-18, { weight: 193, weightSource: 'unknown' });
+  const c = await challenge({
+    from: -30, to: -20, officialResultAt: daysFromToday(-19),
+    participant: { startingWeight: 193, finalWeight: 189.5, lastWeight: 190.1, weightLossPercentage: 2, points: 2 },
+  });
+  for (const query of ['', '?unknownWeights=true']) assert.equal((await preview('whoop', query)).body.unknownWeights, 3, 'the day, 189.5 and 190.1');
+  const copies = async () => {
+    const p = await record(c);
+    return [p.startingWeight, p.finalWeight, p.lastWeight, (await storedUser()).weight];
+  };
+  await deleted();
+  assert.deepEqual(await copies(), [193, 189.5, 190.1, 189.5]);
+
+  // Still offered, now under Google Fit, until the User deletes them.
+  const offered = async () => (await call('GET', '/api/user/datasource?googleId=u1')).body.sourcesWithData;
+  await FitnessHistory.deleteOne({ date: daysFromToday(-18) });
+  assert.deepEqual(await offered(), ['google-fit']);
+  assert.equal((await preview('google-fit')).body.unknownWeights, 3);
+  await deleted('google-fit', '?unknownWeights=true');
+  assert.deepEqual(await copies(), [undefined, undefined, undefined, 192]);
+  assert.deepEqual([(await record(c)).weightLossPercentage, (await record(c)).points], [2, 2]);
+  assert.deepEqual(await offered(), []);
+});
+
+test('a copy of the weight in the WHOOP profile belongs to WHOOP', async () => {
+  await user({ ...GOOGLE, weight: 187, profileWeightLbs: 187 });
+  assert.equal((await preview('google-health')).body.unknownWeights, 0);
+  await deleted('google-health', '?unknownWeights=true');
+  assert.equal((await storedUser()).weight, 187);
+  assert.equal((await preview()).body.unknownWeights, 0);
+  await deleted();
+  assert.equal((await storedUser()).weight, undefined);
 });
 
 // --- cards ----------------------------------------------------------------------------
@@ -471,6 +557,20 @@ test('cards about the deleted days go, in every Challenge, also one the User lef
   await deleted();
   const ids = (list) => list.map((m) => String(m._id)).sort();
   assert.deepEqual(ids(await ChatMessage.find().lean()), ids(stays));
+});
+
+test('an older weight-loss card without a key goes with the newest weight before it was posted', async () => {
+  await user();
+  await seed(-26, { weight: 191, weightSource: 'manual' });
+  await seed(-24, { weight: 190, weightSource: 'whoop' });
+  await seed(-19, { weight: 189, weightSource: 'manual' });
+  const c = await challenge({ from: -29, to: -15, officialResultAt: daysFromToday(-14) });
+  const posted = (offset) => card(c, 'weightLossCard', { posted: daysFromToday(offset) });
+  const stays = [await posted(-27), await posted(-24), await posted(-18)];
+  for (const offset of [-23, -20, -19]) await posted(offset);
+  assert.equal((await preview()).body.cards, 3);
+  await deleted();
+  assert.deepEqual((await ChatMessage.find().lean()).map((m) => String(m._id)).sort(), stays.map((m) => String(m._id)).sort());
 });
 
 test('a card the bot was still posting about someone who left is not saved', async () => {

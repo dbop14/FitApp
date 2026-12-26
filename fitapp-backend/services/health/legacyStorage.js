@@ -3,9 +3,13 @@
 // stored again. So whatever stores data or tokens from a Legacy Source takes its turn here
 // first, after its last request to that source:
 //
-//   const done = await startStoring(googleId, source); // throws if the User deleted it
-//   try { ...store... } finally { done(); }
+//   await storing(async (startStoring) => {
+//     ...ask the source...
+//     await startStoring(googleId, source); // throws if the User deleted it
+//     ...store...
+//   }); // the turn ends here, also after an error or an early return
 //
+// Call startStoring once at most, and nothing that takes a turn of its own after it.
 // The deletion takes a turn too, so it never runs halfway through a sync or an upload.
 // Turns are kept in memory: the backend is a single process.
 const User = require('../../models/User');
@@ -33,15 +37,16 @@ class SourceDeleted extends Error {
 
 const hasDeleted = (user, source) => Boolean(user?.deletedLegacySources?.includes(source));
 
-async function startStoring(googleId, source) {
-  const done = await takeTurn(googleId);
+async function storing(work) {
+  let done;
   try {
-    const user = await User.findOne({ googleId }).select('deletedLegacySources').lean();
-    if (hasDeleted(user, source)) throw new SourceDeleted(source);
-    return done;
-  } catch (err) {
-    done();
-    throw err;
+    return await work(async (googleId, source) => {
+      done = await takeTurn(googleId);
+      const user = await User.findOne({ googleId }).select('deletedLegacySources').lean();
+      if (hasDeleted(user, source)) throw new SourceDeleted(source);
+    });
+  } finally {
+    done?.();
   }
 }
 
@@ -50,4 +55,4 @@ const refuseDeleted = (res) => res.status(410).json({
   error: 'You deleted your Google Fit data, so FitApp no longer takes any from Google Fit.', ignored: true,
 });
 
-module.exports = { takeTurn, startStoring, hasDeleted, refuseDeleted };
+module.exports = { takeTurn, storing, hasDeleted, refuseDeleted };
