@@ -36,7 +36,7 @@ export const fetchWithAuth = async (url, options = {}) => {
   }
 
   if (!response.ok) {
-    throw new Error(`API call failed: ${response.status} ${response.statusText}`);
+    throw Object.assign(new Error(`API call failed: ${response.status} ${response.statusText}`), { status: response.status });
   }
 
   return response;

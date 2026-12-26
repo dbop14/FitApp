@@ -53,6 +53,7 @@ const User = require('./models/User');
 const ChallengeParticipant = require('./models/ChallengeParticipant');
 const FitnessHistory = require('./models/FitnessHistory');
 const { hasTypedWeight, TYPED_WEIGHT, syncedDay, uploadedWeightSource, moveTypedWeight } = require('./services/health/dayOrigins');
+const { startStoring, hasDeleted, refuseDeleted } = require('./services/health/legacyStorage');
 
 const mongoose = require('mongoose');
 const { router: leaderboardRoutes } = require('./routes/leaderboard');
@@ -558,6 +559,9 @@ app.get('/api/auth/refresh-google-fit-token/:googleId', authenticateJWT, require
       return res.status(404).json({ error: 'User not found' });
     }
     
+    // Not a 401: that would make the app ask for a new Google Fit token.
+    if (hasDeleted(user, 'google-fit')) return refuseDeleted(res);
+
     console.log(`📊 User found: ${redactEmail(user.email)}, hasAccessToken: ${!!user.accessToken}, hasRefreshToken: ${!!user.refreshToken}, tokenExpiry: ${user.tokenExpiry ? new Date(user.tokenExpiry).toISOString() : 'null'}`);
     
     if (!user.accessToken) {
@@ -641,6 +645,7 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
   const { googleId } = req.params;
   if (!googleId) return res.status(400).json({ error: 'Missing googleId' });
   
+  let done; // set while storing what Google Fit reported
   try {
     console.log(`🔄 Starting Google Fit sync for user: ${googleId}`);
     
@@ -1439,25 +1444,30 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
                 if (weightValue.fpVal !== undefined && weightValue.fpVal > 0) {
                   const dayWeightKg = weightValue.fpVal;
                   const storedWeight = kgToLbs(dayWeightKg); // Same conversion as Fitbit
-                  const storedDay = await FitnessHistory.findOne({ userId: googleId, date: bucketDate }).lean();
-                  if (hasTypedWeight(storedDay)) continue;
-                  await FitnessHistory.findOneAndUpdate(
-                    { userId: googleId, date: bucketDate },
-                    {
-                      $set: {
-                        weight: storedWeight,
-                        weightSource: 'google-fit',
-                        updatedAt: new Date()
+                  const dayDone = await startStoring(googleId, 'google-fit');
+                  try {
+                    const storedDay = await FitnessHistory.findOne({ userId: googleId, date: bucketDate }).lean();
+                    if (hasTypedWeight(storedDay)) continue;
+                    await FitnessHistory.findOneAndUpdate(
+                      { userId: googleId, date: bucketDate },
+                      {
+                        $set: {
+                          weight: storedWeight,
+                          weightSource: 'google-fit',
+                          updatedAt: new Date()
+                        },
+                        $setOnInsert: {
+                          userId: googleId,
+                          date: bucketDate,
+                          steps: 0,
+                          createdAt: new Date()
+                        }
                       },
-                      $setOnInsert: {
-                        userId: googleId,
-                        date: bucketDate,
-                        steps: 0,
-                        createdAt: new Date()
-                      }
-                    },
-                    { upsert: true }
-                  );
+                      { upsert: true }
+                    );
+                  } finally {
+                    dayDone();
+                  }
                   weightsStored++;
                   console.log(`📊 Stored weight ${storedWeight} lbs in FitnessHistory for ${bucketDate.toISOString().split('T')[0]}`);
                 }
@@ -1601,6 +1611,8 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
       weight = kgToLbs(weight);
       console.log(`📊 Converted weight to ${weight} lbs (same logic as Fitbit)`);
     }
+
+    done = await startStoring(googleId, 'google-fit');
 
     // A weight typed today wins over Google Fit's
     const storedToday = await FitnessHistory.findOne({ userId: googleId, date: FitnessHistory.normalizeDate(new Date()) }).lean();
@@ -1790,8 +1802,11 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
 
     res.json({ steps, weight, lastSync: user.lastSync });
   } catch (err) {
+    if (err.code === 'source_deleted') return refuseDeleted(res);
     console.error('❌ Google Fit sync error:', err.message);
     res.status(500).json({ error: 'Failed to fetch Google Fit data', details: err.message });
+  } finally {
+    done?.();
   }
 });
 
@@ -2218,7 +2233,9 @@ app.post('/api/save-user', authenticateJWT, async (req, res) => {
   // The stored email comes only from Google sign-in: it decides challenge membership.
   const { email } = req.user;
 
+  let done;
   try {
+    done = await startStoring(googleId, 'google-fit'); // the browser's tokens and data are Google Fit's
     // Check if user already exists to preserve custom profile data
     const existingUser = await User.findOne({ googleId });
     
@@ -2444,8 +2461,11 @@ app.post('/api/save-user', authenticateJWT, async (req, res) => {
       pointsUpdates 
     });
   } catch (err) {
+    if (err.code === 'source_deleted') return refuseDeleted(res);
     console.error('Failed to save user:', err.message);
     res.status(500).json({ error: 'Failed to save user', details: err.message });
+  } finally {
+    done?.();
   }
 });
 

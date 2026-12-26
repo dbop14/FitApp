@@ -1,7 +1,8 @@
 // Records where existing days came from: steps in stepsSource, activity in activitySource,
 // weight in weightSource (#44, #45). Days stored before those fields existed have one label.
 // Where it can't say, the origin becomes 'unknown'. Steps, activity, weights and the
-// old label stay as they are, also on Finalized Days.
+// old label stay as they are, also on Finalized Days. The label still tells old Google Fit
+// uploads apart (sourcesWithData in services/health/deleteSourceData.js).
 //
 //   node scripts/recordDayOrigins.js            count them, change nothing
 //   node scripts/recordDayOrigins.js --apply    record them

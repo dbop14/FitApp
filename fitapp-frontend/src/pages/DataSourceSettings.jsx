@@ -6,6 +6,7 @@ import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Button from '../components/ui/Button'
 import DeleteSourceDataModal from '../components/DeleteSourceDataModal'
+import { forgetDeletedSource } from '../utils/healthCopies'
 import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, disconnectGoogleHealth, updateMaxHeartRate, startWhoopConnect, disconnectWhoop } from '../utils/apiService'
 
 const GOOGLE_HEALTH_ERRORS = {
@@ -32,7 +33,7 @@ const DeleteDataRow = ({ isLoading, connected, onDelete }) => (
     <p className="text-xs text-ink-muted">
       {connected
         ? 'Disconnecting only stops syncing: FitApp keeps your data. You can also delete it.'
-        : 'FitApp still has data from this source. You can delete it.'}
+        : 'FitApp may still have data or a connection from this source. You can delete it.'}
     </p>
     <button onClick={onDelete} disabled={isLoading} className="btn btn-sm btn-ghost shrink-0 text-red-600 hover:text-red-700">
       <Icon name="trash" className="h-4 w-4" />
@@ -105,6 +106,7 @@ const DataSourceSettings = () => {
   
   const [dataSource, setDataSource] = useState('google-fit')
   const [googleFitConnected, setGoogleFitConnected] = useState(false)
+  const [googleFitDeleted, setGoogleFitDeleted] = useState(false)
   const [fitbitConnected, setFitbitConnected] = useState(false)
   const [googleHealthEnabled, setGoogleHealthEnabled] = useState(false)
   const [googleHealthConnected, setGoogleHealthConnected] = useState(false)
@@ -173,6 +175,7 @@ const DataSourceSettings = () => {
       const status = await getDataSourceStatus(user.sub)
       setDataSource(status.dataSource || 'google-fit')
       setGoogleFitConnected(status.googleFitConnected || false)
+      setGoogleFitDeleted(status.googleFitDeleted || false)
       setFitbitConnected(status.fitbitConnected || false)
       setGoogleHealthEnabled(status.googleHealthEnabled || false)
       setGoogleHealthConnected(status.googleHealthConnected || false)
@@ -285,12 +288,21 @@ const DataSourceSettings = () => {
     ? () => { setError(''); setSuccess(''); setDeletingSource(source) }
     : undefined)
 
-  const handleDeleted = async ({ dataSource: newSource, steps, weight }) => {
+  const handleDeleted = async ({ dataSource: newSource, steps, weight, lastSync }) => {
     const name = SOURCE_LABELS[deletingSource]
+    // Google has one permission for both, so FitApp doesn't end it while the other is in use.
+    const usedByOther = (deletingSource === 'google-fit' && googleHealthConnected && 'Google Health')
+      || (deletingSource === 'google-health' && dataSource === 'google-fit' && googleFitConnected && 'Google Fit')
+    const account = {
+      fitbit: '',
+      'google-fit': ' If FitApp is still listed in your Google account, you can remove it there.',
+      'google-health': ' If FitApp is still listed in your Google account, you can remove it there.',
+    }[deletingSource] ?? ` If FitApp is still listed in your ${name} account, you can remove it there.`
+    forgetDeletedSource(deletingSource)
     setDeletingSource(null)
-    setUser((prev) => (prev ? { ...prev, dataSource: newSource, steps, weight } : prev))
+    setUser((prev) => (prev ? { ...prev, dataSource: newSource, steps, weight, lastSync } : prev))
     await loadDataSourceStatus()
-    setSuccess(`Your ${name} data was deleted. If FitApp is still listed in your ${name} account, you can remove it there.`)
+    setSuccess(`Your ${name} data was deleted.${usedByOther ? ` FitApp stays listed in your Google account, because ${usedByOther} needs it.` : account}`)
     queryClient.invalidateQueries() // steps, weights and leaderboards on other screens
   }
 
@@ -377,7 +389,9 @@ const DataSourceSettings = () => {
                 <div>
                   <p className="font-semibold">You're on Google Fit</p>
                   <p className="opacity-90">
-                    Google Fit shuts down at the end of 2026. Your steps keep syncing until you switch, but once you connect {sourceChoices} you can't switch back.
+                    {googleFitDeleted
+                      ? `You deleted your Google Fit data, so it no longer syncs. Connect ${sourceChoices} to sync your steps again.`
+                      : `Google Fit shuts down at the end of 2026. Your steps keep syncing until you switch, but once you connect ${sourceChoices} you can't switch back.`}
                   </p>
                 </div>
               </div>

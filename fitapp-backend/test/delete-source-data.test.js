@@ -263,7 +263,7 @@ test('only the signed-in User\'s own data, and only sources that can be deleted'
   await User.create({ googleId: 'u2', name: 'Bob', ...WHOOP });
   assert.equal((await realFetch(`${app.base}/api/source-data/whoop`, { method: 'DELETE' })).status, 401);
   assert.equal((await realFetch(`${app.base}/api/source-data/whoop?googleId=u1`, { method: 'DELETE', headers: { 'x-bot-secret': process.env.BOT_PASSWORD } })).status, 403);
-  for (const source of ['fitbit', 'google-fit', 'oura', 'constructor']) assert.equal((await del(source)).status, 404);
+  for (const source of ['oura', 'constructor']) assert.equal((await del(source)).status, 404);
   await call('DELETE', '/api/source-data/whoop?googleId=u1', { googleId: 'u1' }, 'u2');
   assert.equal((await day(-1)).steps, 5000);
   assert.equal(await FitnessHistory.countDocuments({ userId: 'u2' }), 0);

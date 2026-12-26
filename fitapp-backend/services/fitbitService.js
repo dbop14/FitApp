@@ -1,6 +1,7 @@
 const { ensureValidFitbitTokens } = require('../utils/fitbitAuth');
 const FitnessHistory = require('../models/FitnessHistory');
 const { syncedDay } = require('./health/dayOrigins');
+const { startStoring } = require('./health/legacyStorage');
 const { kgToLbs } = require('../utils/weightConversion');
 
 /** Headers to request weight in lbs from Fitbit (en_US = pounds). Avoids conversion and preserves precision. */
@@ -237,6 +238,7 @@ async function fetchFitbitData(user, startDate, endDate) {
  * @param {Date} endDate - End date
  */
 async function syncFitbitHistory(user, startDate, endDate) {
+  let done;
   try {
     const { accessToken } = await ensureValidFitbitTokens(user);
     const fitbitUserId = user.fitbitUserId || '-';
@@ -302,6 +304,7 @@ async function syncFitbitHistory(user, startDate, endDate) {
     if (stepsData && stepsData['activities-steps']) {
       // Batch database operations for better performance
       const bulkOps = [];
+      done = await startStoring(user.googleId, 'fitbit');
       const dayOf = (entry) => FitnessHistory.normalizeDate(new Date(entry.dateTime + 'T00:00:00'));
       const stored = await FitnessHistory.find({ userId: user.googleId, date: { $in: stepsData['activities-steps'].map(dayOf) } }).lean();
       const storedByDay = new Map(stored.map((row) => [row.date.getTime(), row]));
@@ -337,6 +340,8 @@ async function syncFitbitHistory(user, startDate, endDate) {
   } catch (error) {
     console.error('❌ Error syncing Fitbit history:', error);
     throw error;
+  } finally {
+    done?.();
   }
 }
 

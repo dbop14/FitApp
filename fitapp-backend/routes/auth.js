@@ -4,6 +4,7 @@ const router = express.Router();
 const { google } = require('googleapis');
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
+const { hasDeleted } = require('../services/health/legacyStorage');
 
 // You should store these in environment variables
 const CLIENT_ID = process.env.GOOGLE_CLIENT_ID || 'YOUR_CLIENT_ID';
@@ -111,9 +112,10 @@ router.get('/auth/google/callback', async (req, res) => {
     
     // Build update data. accessToken/refreshToken are the Google Fit grant: only
     // replace them with a grant that includes Google Fit, so signing in again does
-    // not cut off an existing Google Fit user's sync.
+    // not cut off an existing Google Fit user's sync. Someone who deleted their Google
+    // Fit data has not connected it again by signing in.
     const updateData = { email: profile.email };
-    if (grantsGoogleFit) {
+    if (grantsGoogleFit && !hasDeleted(existingUser, 'google-fit')) {
       updateData.accessToken = tokens.access_token;
       if (tokens.refresh_token) updateData.refreshToken = tokens.refresh_token;
       updateData.tokenExpiry = tokens.expiry_date;

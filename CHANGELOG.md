@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "Delete my data" in Data Source Settings removes everything FitApp stored from Google Health or WHOOP and
   ends the connection. While a Challenge still uses the data, the app names it and says to leave it or wait
   for its Official Result (`docs/adr/0006`). Disconnecting still only stops syncing.
+- "Delete my data" also covers old Google Fit and Fitbit data, for Users who have some. After that FitApp takes
+  nothing more from that source, also from older versions of the app that are still open on a phone.
 
 ### Security
 - Access and refresh tokens of every Data Source and Legacy Source are encrypted in the database. The

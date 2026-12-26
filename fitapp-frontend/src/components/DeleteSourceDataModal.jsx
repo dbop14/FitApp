@@ -6,7 +6,9 @@ import { previewSourceDeletion, deleteSourceData } from '../utils/apiService'
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-// "Delete my data" for one Data Source: says what goes and what stays, then deletes it.
+const LEGACY_SOURCES = ['google-fit', 'fitbit']
+
+// "Delete my data" for one Data Source or Legacy Source: says what goes and what stays, then deletes it.
 // If a Challenge still uses the data, it names every one instead.
 const DeleteSourceDataModal = ({ source, name, onClose, onDeleted }) => {
   const [preview, setPreview] = useState(null)
@@ -135,7 +137,9 @@ const DeleteSourceDataModal = ({ source, name, onClose, onDeleted }) => {
 
         {canDelete && (
           <p className="text-xs text-ink-muted">
-            If you only want to stop syncing and keep your data, disconnect instead. If you connect {name} again later, your last 30 days are imported again.
+            {LEGACY_SOURCES.includes(source)
+              ? `${name} is retired, so you can't connect it again and FitApp takes no more data from it. If it is still your data source, your steps stop syncing until you connect a new one.`
+              : `If you only want to stop syncing and keep your data, disconnect instead. If you connect ${name} again later, your last 30 days are imported again.`}
           </p>
         )}
       </div>
