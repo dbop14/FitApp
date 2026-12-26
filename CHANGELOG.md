@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bot: goal bonus cards no longer repeat in the evening when the bot runs in UTC
 
 ### Changed
+- Creating a challenge no longer asks for a start and end time, which had no effect: a challenge runs
+  for whole days
 - Bot: the start reminder gives the date of the first Weigh-in Day instead of asking for a Starting Weight
 - Points v2: the Data Source lock lasts until the result is official, 48 hours after the last day,
   and stays in place if someone leaves and rejoins. The one-time move from Google Fit or Fitbit can now

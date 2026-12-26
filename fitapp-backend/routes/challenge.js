@@ -13,6 +13,7 @@ const requireSelf = require('../middleware/requireSelf');
 const { requireParticipant, requireChallengeAdmin } = require('../middleware/challengeAccess');
 const sdk = require('matrix-js-sdk');
 const { isV2, toYmd } = require('../services/scoring/recountV2');
+const { challengeDay } = require('../services/scoring/officialResult');
 const { applyStartingWeight, whyNotCounted } = require('../services/scoring/startingWeight');
 const { checkEdit, fixedFields } = require('../services/challengeRules');
 const deleteChallenge = require('../services/deleteChallenge');
@@ -181,7 +182,7 @@ router.post('/', async (req, res) => {
           const roomOptions = {
             preset: 'private_chat',
             name: `${name} - Fitness Challenge`,
-            topic: `Fitness challenge: ${stepGoal} steps daily goal. Duration: ${startDate} to ${endDate}`,
+            topic: `Fitness challenge: ${stepGoal} steps daily goal. Duration: ${challengeDay(startDate)} to ${challengeDay(endDate)}`,
             visibility: 'private'
           };
           

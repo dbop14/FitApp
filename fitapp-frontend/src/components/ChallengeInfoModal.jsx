@@ -639,7 +639,7 @@ const ChallengeInfoModal = ({ challenge, isOpen, onClose, onUpdate }) => {
               <h3 className="text-lg font-semibold text-white">{challenge?.name}</h3>
               <p className="mt-1 flex items-center gap-1.5 text-sm text-blue-100">
                 <Icon name="calendar" className="h-4 w-4" />
-                {challenge?.startDate} – {challenge?.endDate}
+                {day(challenge?.startDate)} – {day(challenge?.endDate)}
               </p>
               {challenge?.scoringMode === 'v2' && (
                 <span className="chip mt-3 bg-[rgb(255_255_255/0.18)] text-white">Points v2</span>
