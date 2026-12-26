@@ -130,7 +130,7 @@ const DeleteSourceDataModal = ({ source, name, onClose, onDeleted }) => {
               disabled={isLoading || isDeleting}
             />
             <span>
-              Also delete {count(preview.unknownWeights, 'older weight')} that may have been typed in or synced. FitApp can't tell which.
+              Also delete {count(preview.unknownWeights, 'weight')} that may have been typed in or synced. FitApp can't tell which.
             </span>
           </label>
         )}
