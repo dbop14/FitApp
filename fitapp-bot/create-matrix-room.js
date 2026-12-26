@@ -4,6 +4,7 @@ require('dotenv').config();
 
 // Import models
 const Challenge = require('./models/Challenge');
+const { roomOptions } = require('./matrixRoom');
 
 // MongoDB connection
 const connectMongo = async () => {
@@ -82,17 +83,11 @@ const createMatrixRoom = async (challenge) => {
     }
     
     // Create room without alias if alias is taken, or with alias if available
-    const roomOptions = {
-      preset: 'public_chat',
-      name: `${challenge.name} - Fitness Challenge`,
-      topic: `Fitness challenge: ${challenge.stepGoal || 10000} steps daily goal. Duration: ${challenge.startDate} to ${challenge.endDate}`,
-      visibility: 'public'
-    };
+    const options = roomOptions(challenge);
     
     // Try with alias first, if that fails, try without
     try {
-      roomOptions.room_alias_name = `challenge-${challenge._id}`;
-      const createResponse = await matrixClient.createRoom(roomOptions);
+      const createResponse = await matrixClient.createRoom(options);
       // Handle both string (old API) and object (new API) responses
       const roomId = typeof createResponse === 'string' ? createResponse : (createResponse.room_id || createResponse);
       console.log(`✅ Created Matrix room: ${roomId}`);
@@ -103,8 +98,8 @@ const createMatrixRoom = async (challenge) => {
     } catch (createErr) {
       if (createErr.data && createErr.data.errcode === 'M_ROOM_IN_USE') {
         console.log(`   Room alias is taken, creating room without alias...`);
-        delete roomOptions.room_alias_name;
-        const createResponse = await matrixClient.createRoom(roomOptions);
+        delete options.room_alias_name;
+        const createResponse = await matrixClient.createRoom(options);
         // Handle both string (old API) and object (new API) responses
         const roomId = typeof createResponse === 'string' ? createResponse : (createResponse.room_id || createResponse);
         console.log(`✅ Created Matrix room (without alias): ${roomId}`);
