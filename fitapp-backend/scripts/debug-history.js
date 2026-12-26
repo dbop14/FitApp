@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 process.env.TZ = 'America/New_York';
 const FitnessHistory = require('../models/FitnessHistory');
+const { dayOrigins } = require('../services/health/dayOrigins');
 
 async function main() {
   await mongoose.connect(process.env.MONGO_URI || 'mongodb://mongoosedb:27017/fitapp');
@@ -17,7 +18,7 @@ async function main() {
   const history = await FitnessHistory.find({ userId }).sort({ date: 1 });
   
   history.forEach(h => {
-    console.log(`ID: ${h._id}, Date: ${h.date.toISOString()} (Local: ${h.date.toString()}), Steps: ${h.steps}, Source: ${h.source}`);
+    console.log(`ID: ${h._id}, Date: ${h.date.toISOString()} (Local: ${h.date.toString()}), Steps: ${h.steps} from ${dayOrigins(h).stepsSource}, weight from ${dayOrigins(h).weightSource}`);
   });
   
   await mongoose.disconnect();

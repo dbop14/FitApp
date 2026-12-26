@@ -7,6 +7,7 @@ const FitnessHistory = require('../../models/FitnessHistory');
 const { isGoogleHealthEnabled, isWhoopEnabled, SYNC_DAYS } = require('../../config/healthSources');
 const { dayNumber, fromDayNumber } = require('../scoring/scoreChallengeV2');
 const { startOfDay } = require('../scoring/officialResult');
+const { dayOrigins, hasTypedWeight } = require('./dayOrigins');
 const googleHealth = require('./googleHealth');
 const whoop = require('./whoop');
 
@@ -86,11 +87,12 @@ function buildDailyRows({ steps, weights, workouts }) {
   return [...rows.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-// The user's most recent stored weight, however old (null if none).
+// The user's most recent stored weight, however old (null if none). Its `source` is
+// where the weight came from.
 async function latestStoredWeight(userId) {
   const row = await FitnessHistory.findOne({ userId, weight: { $gt: 0 } })
-    .sort({ date: -1, updatedAt: -1 }).select('date weight source').lean();
-  return row ? { weight: row.weight, date: row.date, source: row.source } : null;
+    .sort({ date: -1, updatedAt: -1 }).select('date weight weightSource source').lean();
+  return row ? { weight: row.weight, date: row.date, source: dayOrigins(row).weightSource } : null;
 }
 
 // Undated readings (WHOOP's profile weight) count only when the source's value
@@ -124,17 +126,25 @@ async function writeRows(userId, rows, source) {
   let written = 0;
   for (const r of rows) {
     const date = startOfDay(r.date);
-    const existing = await FitnessHistory.findOne({ userId, date }).select('source weight').lean();
-    // Relabel a day only when this source actually reported steps for it, so a
-    // day it has no data for keeps the old source's numbers and label.
+    const existing = await FitnessHistory.findOne({ userId, date }).lean();
     const set = { updatedAt: new Date() };
-    if (r.steps !== undefined || !existing) set.source = source;
-    for (const f of ['steps', 'effortPoints', 'moderateMinutes', 'vigorousMinutes', 'strengthSessions']) {
+    const activity = ['effortPoints', 'moderateMinutes', 'vigorousMinutes', 'strengthSessions'];
+    for (const f of ['steps', ...activity]) {
       if (r[f] !== undefined) set[f] = r[f];
     }
-    const manualWeight = existing && existing.source === 'manual' && existing.weight;
-    if (r.weight !== undefined && !manualWeight) set.weight = r.weight;
-    if (existing && existing.source === 'manual') delete set.source;
+    // The origin goes with the steps: a day this source has no steps for keeps the old
+    // source's steps and origin. Workouts alone set it only on a day without steps.
+    if (r.steps !== undefined) {
+      set.stepsSource = source;
+    } else if (activity.some((f) => r[f] > 0) && !(existing?.steps > 0)) {
+      set.stepsSource = source;
+      // A 0 this source didn't report is not its step count.
+      if (existing?.steps === 0 && dayOrigins(existing).stepsSource !== source) set.steps = null;
+    }
+    if (r.weight !== undefined && !hasTypedWeight(existing)) {
+      set.weight = r.weight;
+      set.weightSource = source;
+    }
     // A new day with no step data yet stores null ("no data"), not the schema default of 0.
     const onInsert = { createdAt: new Date() };
     if (set.steps === undefined) onInsert.steps = null;

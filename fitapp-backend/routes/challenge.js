@@ -8,6 +8,7 @@ const ChallengeParticipant = require('../models/ChallengeParticipant');
 const ChatMessage = require('../models/ChatMessage');
 const SourceLock = require('../models/SourceLock');
 const FitnessHistory = require('../models/FitnessHistory');
+const { TYPED_WEIGHT } = require('../services/health/dayOrigins');
 const User = require('../models/User');
 const requireSelf = require('../middleware/requireSelf');
 const { requireParticipant, requireChallengeAdmin } = require('../middleware/challengeAccess');
@@ -417,7 +418,7 @@ router.get('/:challengeId/participant/:userId', requireParticipant, async (req, 
     const manualEntryToday = await FitnessHistory.findOne({
       userId: userId,
       date: normalizedDate,
-      source: 'manual'
+      ...TYPED_WEIGHT
     });
     
     // Determine the most recent weight: 
@@ -647,24 +648,13 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
     // Store historical weight data for the specified date (manual entry)
     // Use the 'today' variable which may be from user's local date or server date
     const historyDate = FitnessHistory.normalizeDate(today);
-    
-    
-    // Check if there's an existing entry for a different date that should be moved
-    // This handles the case where the user wants to correct the date of a previous entry
-    const existingEntryForDate = await FitnessHistory.findOne({
-      userId: userId,
-      date: historyDate,
-      source: 'manual'
-    });
-    
-    // If there's already a manual entry for this date, update it
-    // Otherwise, create a new entry (upsert will handle this)
-    const savedEntry = await FitnessHistory.findOneAndUpdate(
+    // The day's steps keep their own origin
+    await FitnessHistory.findOneAndUpdate(
       { userId: userId, date: historyDate },
       {
         $set: {
           weight: weightValue,
-          source: 'manual',
+          weightSource: 'manual',
           updatedAt: new Date()
         },
         $setOnInsert: {
