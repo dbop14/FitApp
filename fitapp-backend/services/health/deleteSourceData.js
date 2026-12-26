@@ -107,20 +107,43 @@ function planDays(rows, source, unknownWeights) {
   });
 }
 
+// Copies of a weight, on the User and in Challenges, don't say where they came from. So
+// compare them with the stored weights: a copy of one that stays, stays, and a copy of one
+// that goes, goes. One that matches neither may be a synced reading that was replaced, or
+// a weight that was typed over or set by an App Admin. Its origin is unknown, so the User
+// chooses, as with the days.
+const isAmong = (weights, value) => weights.some((w) => Math.abs(w - value) < 0.05);
+function planWeightCopies(user, participants, days, source, unknownWeights) {
+  const kept = days.filter((d) => d.weight.stays).map((d) => d.row.weight);
+  const gone = days.filter((d) => d.weight.goes).map((d) => d.row.weight);
+  if (user.profileWeightLbs > 0) (SOURCES[source].data.includes('profileWeightLbs') ? gone : kept).push(user.profileWeightLbs);
+
+  // The Weigh-in it came from, if known, says more than an equal weight on another day.
+  const dayOf = (ymd) => days.find((d) => d.ymd === ymd);
+  const goes = (value, ymd) => value > 0 && (
+    Boolean(dayOf(ymd)?.weight.goes) || (!isAmong(kept, value) && (isAmong(gone, value) || unknownWeights)));
+  // The same with and without the User's tick: a day of unknown origin is counted as a day.
+  const isUnknown = (value, ymd) => {
+    const day = dayOf(ymd);
+    return value > 0 && !day?.weight.goes && day?.origins.weightSource !== 'unknown' && !isAmong([...kept, ...gone], value);
+  };
+
+  const copies = [[user.weight], ...participants.flatMap((p) => [[p.startingWeight, p.startingWeightDate], [p.lastWeight], [p.finalWeight]])];
+  const unknown = []; // each distinct weight once
+  for (const [value, ymd] of copies) if (isUnknown(value, ymd) && !isAmong(unknown, value)) unknown.push(value);
+  return { goes, unknownCount: unknown.length };
+}
+
 // The days a card about someone's steps, workouts or weight is about, and which part of
-// those days it shows. Cards from before keys existed go by when they were posted, like
-// postedKeys in fitapp-bot/announcements.js.
-const CARDS = {
-  stepGoalCard: { part: 'steps', postedAfterDays: 0 },
-  goalBonusCard: { part: 'steps', postedAfterDays: 0 },
-  weightLossCard: { part: 'weight', postedAfterDays: 1 }, // posted the day after the Weigh-in
-};
-function cardIsAbout(card, startDay) {
+// those days it shows. Cards from before keys existed go by when they were posted. For
+// weight that is the newest one before that day: the bot then used it whatever its age.
+const CARDS = { stepGoalCard: 'steps', goalBonusCard: 'steps', weightLossCard: 'weight' };
+function cardIsAbout(card, startDay, days) {
   const key = card.announcementKey?.split(':').at(-1);
   const posted = toYmd(card.timestamp);
   if (card.messageType !== 'weeklyBonusCard') {
-    const { part, postedAfterDays } = CARDS[card.messageType];
-    const ymd = key || addDays(posted, -postedAfterDays);
+    const part = CARDS[card.messageType];
+    const ymd = key || (part === 'weight' ? days.findLast((d) => d.row.weight > 0 && d.ymd < posted)?.ymd : posted);
     return (day) => day.ymd === ymd && day[part].goes;
   }
   const week = Number(key ?? card.cardData?.weekIndex ?? NaN);
@@ -131,13 +154,28 @@ function cardIsAbout(card, startDay) {
   return (day) => first <= day.ymd && day.ymd <= last && day.losesActivity;
 }
 
+// Would the deletion change the weights this Challenge scores from, whatever day they are
+// from? Classic measures from the Starting Weight to the newest Weight Reading, also one
+// from before its first day. Points v2 scores only from days of the Challenge, except for a
+// Starting Weight whose Weigh-in has been replaced since.
+function losesScoredWeight({ challenge, participant: p }, days, weightGoes) {
+  if (!(p.startingWeight > 0)) return false;
+  if (weightGoes(p.startingWeight, p.startingWeightDate)) return true;
+  if (challenge.scoringMode === 'v2') return false;
+  const newest = days.findLast((d) => d.row.weight > 0);
+  return newest ? newest.weight.goes : weightGoes(p.lastWeight);
+}
+
 // Does this Challenge still need the data? Its result is not in yet, and the User is locked
-// to the source there or would lose a day of it. One that is past its official moment
-// without autoFreeze never gets a result, so waiting for it would never end.
-function blocks({ challenge, participant }, days, user, source, now) {
+// to the source there, or would lose a day of it or a weight it scores from. One that is
+// past its official moment without autoFreeze never gets a result, so waiting for it would
+// never end.
+function blocks(participation, days, weightGoes, user, source, now) {
+  const { challenge, participant } = participation;
   if (challenge.officialResultAt || !hasStarted(challenge, now)) return false;
   if (!challenge.autoFreeze && isPastOfficialAt(challenge, now)) return false;
   if (challenge.scoringMode === 'v2' && (participant.lockedSource || getHealthSourceName(user)) === source) return true;
+  if (losesScoredWeight(participation, days, weightGoes)) return true;
   const start = challengeDay(challenge.startDate);
   const end = challengeDay(challenge.endDate);
   return days.some((day) => (day.losesActivity || day.weight.goes) && start <= day.ymd && (!end || day.ymd <= end));
@@ -157,13 +195,15 @@ async function loadPlan(googleId, source, { unknownWeights = false, now, session
   const byId = new Map(challenges.map((c) => [String(c._id), c]));
 
   const participations = records.map((participant) => ({ participant, challenge: byId.get(participant.challengeId) }));
+  const weightCopies = planWeightCopies(user, records, days, source, unknownWeights);
   return {
     user,
     days,
+    weightCopies,
     participations,
-    cards: cards.filter((card) => days.some(cardIsAbout(card, challengeDay(byId.get(card.challengeId)?.startDate)))),
+    cards: cards.filter((card) => days.some(cardIsAbout(card, challengeDay(byId.get(card.challengeId)?.startDate), days))),
     blocking: participations
-      .filter((p) => p.challenge && blocks(p, days, user, source, now))
+      .filter((p) => p.challenge && blocks(p, days, weightCopies.goes, user, source, now))
       .map(({ challenge }) => ({ challengeId: String(challenge._id), name: challenge.name })),
   };
 }
@@ -186,6 +226,7 @@ const hasConnectionData = (user, source) => SOURCES[source].data.some((f) => use
 // Old browser uploads of Google Fit data don't name it: days got the generic label 'sync',
 // and a weight that may have been typed on another day is 'unknown'. 'manual' says nothing
 // about the steps. A weight stays 'unknown' without the label after a deletion that kept it.
+// Copies of unknown origin count too, so that the User can still delete those later.
 const mayBeGoogleFit = (row) => {
   const { stepsSource, weightSource } = dayOrigins(row);
   return weightSource === 'unknown' || (stepsSource === 'unknown' && row.source === 'sync');
@@ -195,20 +236,22 @@ async function sourcesWithData(user) {
   // Encrypted tokens this server can't read any more are data too, so look at what is stored.
   const stored = await User.findById(user._id).lean();
   const rows = await FitnessHistory.find({ userId: user.googleId }).lean();
+  const participants = await ChallengeParticipant.find({ userId: user.googleId }).lean();
   const origins = new Set(rows.flatMap((row) => Object.values(dayOrigins(row))));
-  if (rows.some(mayBeGoogleFit)) origins.add('google-fit');
+  const copies = planWeightCopies(stored, participants, planDays(rows, 'google-fit', false), 'google-fit', false);
+  if (rows.some(mayBeGoogleFit) || copies.unknownCount) origins.add('google-fit');
   return Object.keys(SOURCES).filter((source) => origins.has(source) || hasConnectionData(stored, source));
 }
 
 async function previewDeletion(googleId, source, { unknownWeights = false, now = new Date() } = {}) {
   await freezeDue(googleId, now);
-  const { days, cards, blocking } = await loadPlan(googleId, source, { unknownWeights, now });
+  const { days, weightCopies, cards, blocking } = await loadPlan(googleId, source, { unknownWeights, now });
   const count = (test) => days.filter(test).length;
   return {
     days: count((d) => d.losesActivity),
     unknownDays: count((d) => (d.steps.goes && d.origins.stepsSource === 'unknown') || (d.activity.goes && d.origins.activitySource === 'unknown')),
     weights: count((d) => d.origins.weightSource === source),
-    unknownWeights: count((d) => d.origins.weightSource === 'unknown'),
+    unknownWeights: count((d) => d.origins.weightSource === 'unknown') + weightCopies.unknownCount,
     typedWeights: count((d) => d.origins.weightSource === 'manual'),
     cards: cards.length,
     blocking,
@@ -217,19 +260,12 @@ async function previewDeletion(googleId, source, { unknownWeights = false, now =
 
 // --- Copies ---------------------------------------------------------------------------
 
-// Copies of a number don't say where they came from, so compare them with the days. One
-// that equals what stays, stays. Any other goes if this source gave us such numbers: it
-// may be a reading that a later sync replaced.
-const isCopyThatGoes = (kept, sourceGaveSome) => (value) => (
-  sourceGaveSome && value !== undefined && value !== null && !kept.some((v) => Math.abs(v - value) < 0.05));
-
 function participantUpdate({ participant: p, challenge }, { weightGoes, stepsGo, days, latestWeight, now }) {
   const $set = {};
   const $unset = {};
   const closed = !challenge || scoresAreClosed(challenge, now);
   const dayOf = (ymd) => days.find((d) => d.ymd === ymd);
-  // The Weigh-in it came from, if known, says more than an equal weight on another day.
-  if (weightGoes(p.startingWeight) || (p.startingWeight && dayOf(p.startingWeightDate)?.weight.goes)) {
+  if (weightGoes(p.startingWeight, p.startingWeightDate)) {
     Object.assign($unset, { startingWeight: '', startingWeightDate: '' }); // Points v2 finds the first Weigh-in again
   }
   if (weightGoes(p.finalWeight)) $unset.finalWeight = '';
@@ -266,7 +302,7 @@ async function deleteInTransaction(googleId, source, { unknownWeights, now }, se
   // start again (see syncHealthHistory).
   await User.updateOne({ googleId }, { $inc: { __v: 1 } }, { session });
   const plan = await loadPlan(googleId, source, { unknownWeights, now, session });
-  const { user, days, participations, cards, blocking } = plan;
+  const { user, days, weightCopies: { goes: weightGoes }, participations, cards, blocking } = plan;
   if (blocking.length) throw new DeletionBlocked(blocking);
 
   // Closed Challenges keep their percentage once the weights behind it are gone. Only
@@ -276,12 +312,11 @@ async function deleteInTransaction(googleId, source, { unknownWeights, now }, se
     await ChallengeParticipant.updateOne({ _id: p._id }, { $set: { weightLossPercentage: storedWeightLossPercentage(challenge, p) } }, { session });
   }
 
-  const kept = (part, field) => days.filter((d) => d[part].stays).map((d) => d.row[field]);
-  const keptWeights = kept('weight', 'weight');
-  const latestWeight = keptWeights.at(-1);
-  const gaveWeights = days.some((d) => d.weight.goes) || (SOURCES[source].data.includes('profileWeightLbs') && user.profileWeightLbs > 0);
-  const weightGoes = isCopyThatGoes(keptWeights, gaveWeights);
-  const stepsGo = isCopyThatGoes(kept('steps', 'steps'), days.some((d) => d.steps.goes));
+  const latestWeight = days.findLast((d) => d.weight.stays)?.row.weight;
+  // A step count that equals no day that stays goes with the steps: it may be an earlier
+  // count of a day that goes.
+  const losesSteps = days.some((d) => d.steps.goes);
+  const stepsGo = (value) => losesSteps && !days.some((d) => d.steps.stays && d.row.steps === value);
 
   // updateOne and bulkWrite skip the hooks that protect closed scores and Finalized Days.
   for (const participation of participations) {

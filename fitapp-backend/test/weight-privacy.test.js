@@ -110,6 +110,29 @@ test("the bot's service account gets no weights from the User routes, the User d
   assert.deepEqual(weightFields(saved.json), []);
 });
 
+test('an App Admin gets nobody\'s weights from the maintenance routes', async () => {
+  const c = await seed('classic', 2);
+  await log('bea', -1, { weight: 193.8, weightSource: 'manual' });
+  await ChallengeParticipant.updateOne({ userId: 'bea' }, { lastWeight: 193.8 });
+  const day = (n) => ymd(daysFromToday(n));
+  const admin = async (method, path, body) => {
+    const { status, json } = await call('admin-google-id', method, path, body);
+    assert.equal(status, 200, path);
+    assert.deepEqual(weightFields(json), [], path);
+    assert.doesNotMatch(JSON.stringify(json), /193\.8|211\.3|197\.7|188\.6/, path);
+    return json;
+  };
+  const { user, participations } = await admin('GET', '/api/debug/user/bea');
+  assert.deepEqual([user.name, participations.length], ['bea', 1]);
+  const { participant } = await admin('POST', '/api/admin/update-starting-weight', { userId: 'bea', challengeId: String(c._id), startingWeight: 197.7 });
+  assert.equal(participant.weightLossPoints, 2);
+  await admin('POST', '/api/admin/fix-weight-date', { userId: 'bea', oldDate: day(-1), newDate: day(-2) });
+  await admin('POST', '/api/admin/add-historical-weight', { userId: 'bea', weight: 188.6, date: `${day(-1)}T12:00:00` });
+  const p = await ChallengeParticipant.findOne({ userId: 'bea' });
+  assert.deepEqual([p.startingWeight, p.lastWeight], [197.7, 188.6]);
+  assert.equal((await FitnessHistory.findOne({ userId: 'bea', date: daysFromToday(-2) })).weight, 193.8);
+});
+
 for (const mode of ['classic', 'v2']) {
   test(`${mode}: weight gain shows as 0`, async () => {
     const c = await seed(mode, 2);
