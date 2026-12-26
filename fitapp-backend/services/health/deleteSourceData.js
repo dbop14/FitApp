@@ -341,7 +341,7 @@ async function deleteInTransaction(googleId, source, { unknownWeights, now }, se
   }
   if (user.dataSource === source) $unset.lastSync = '';
   // Still locked to it: stay on it (disconnected) so no other source fills in.
-  const locked = await isLockedTo(googleId, source, now);
+  const locked = await isLockedTo(googleId, source, now, { session });
   if (user.dataSource === source && !locked) {
     $set.dataSource = Object.keys(SOURCES).find((s) => s !== source && SOURCES[s].connected(user)) || 'none';
   }

@@ -42,7 +42,8 @@ async function dropWritesToFinalizedDays() {
   if (!update || this.getOptions().allowFinalizedWrite) return;
   const touches = (obj) => obj && LOCKED_FIELDS.some((f) => Object.prototype.hasOwnProperty.call(obj, f));
   if (!touches(update) && !touches(update.$set) && !touches(update.$inc) && !touches(update.$unset)) return;
-  const existing = await this.model.findOne(this.getFilter()).select('finalized').lean();
+  // In the update's own transaction, if it has one: a read outside it would miss its writes.
+  const existing = await this.model.findOne(this.getFilter()).select('finalized').session(this.getOptions().session || null).lean();
   if (!existing || !existing.finalized) return;
   for (const f of LOCKED_FIELDS) {
     delete update[f];

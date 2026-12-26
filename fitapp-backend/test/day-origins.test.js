@@ -3,6 +3,7 @@ process.env.FITBIT_CLIENT_ID = 'test-client';
 process.env.FITBIT_CLIENT_SECRET = 'test-secret';
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
+const mongoose = require('mongoose');
 const { sign, startApp } = require('./helpers');
 const { connectTestDb, resetTestDb, disconnectTestDb, daysFromToday, ymd } = require('./db');
 const User = require('../models/User');
@@ -354,4 +355,15 @@ test('the script records the origins of old days without guessing, and is safe t
   assert.equal((await run(true)).days, 0);
   assert.deepEqual(await all(), now);
   assert.ok(!lines.join('\n').includes('190'), 'no weights in the output');
+});
+
+test('a Finalized Day is protected inside the transaction that finalized it', async () => {
+  const userId = 'same-transaction';
+  const date = daysFromToday(-5);
+  await FitnessHistory.create({ userId, date, steps: 5000, stepsSource: 'whoop' });
+  await mongoose.connection.transaction(async (session) => {
+    await FitnessHistory.updateOne({ userId, date }, { $set: { finalized: true } }, { session });
+    await FitnessHistory.updateOne({ userId, date }, { $set: { steps: 9000 } }, { session });
+  });
+  assert.equal((await FitnessHistory.findOne({ userId, date }).lean()).steps, 5000);
 });
