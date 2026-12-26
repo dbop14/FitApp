@@ -265,7 +265,7 @@ const Challenge = () => {
         const errorText = await response.text()
         console.error('❌ Challenge lookup failed:', errorText)
         const messages = {
-          401: 'Please log in again to join challenges.',
+          403: 'Please log in again to join challenges.',
           404: 'Challenge not found. Please check the code and try again.',
           429: 'Too many wrong challenge codes. Please wait 15 minutes and try again.'
         }
