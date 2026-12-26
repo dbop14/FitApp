@@ -121,8 +121,12 @@ for (const [label, startDate, endDate] of [
       ctx(est(day, '09:00'), { participants: participants({ startingWeight }), yesterdaysWeights: new Map(Object.entries(weights)) }));
     const due = cards('2027-01-05', { ann: 196.5, bob: 200 });
     assert.equal(due.length, 1, 'Bob is not below his Starting Weight');
-    assert.match(due[0].message, /^Congratulations Ann! You've lost 3\.5 pounds/);
-    assert.deepEqual(due[0].cardData, { userName: 'Ann', weightLost: '3.5', startingWeight: 200, currentWeight: 196.5 });
+    // The push notification and Matrix use this text too.
+    assert.equal(due[0].message, "Congratulations Ann! You've lost 1.8% of your starting weight since the start of the challenge. That's amazing progress - keep up the great work!");
+    assert.deepEqual(due[0].cardData, { userName: 'Ann', weightLossPercentage: 1.8 }, 'a percentage and no weights');
+    assert.match(cards('2027-01-05', { ann: 194 })[0].message, /lost 3\.0% of/);
+    assert.equal(cards('2027-01-05', { ann: 199.8 })[0].cardData.weightLossPercentage, 0.1);
+    assert.deepEqual(cards('2027-01-05', { ann: 199.95 }), [], 'rounds to 0.0%');
     assert.deepEqual(cards('2027-01-05', {}), [], 'no Weigh-in yesterday, whatever they lost before');
     assert.deepEqual(cards('2027-01-06', { ann: 196 }), [], 'a Weight Reading on another day is no Weigh-in');
     assert.deepEqual(cards('2027-01-05', { ann: 196 }, challenge, null), [], 'no Starting Weight');

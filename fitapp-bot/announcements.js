@@ -214,22 +214,29 @@ function dueBonusCards(challenges, { posted, now, timeZone, leaderboards }) {
   })), posted);
 }
 
-// The day after a Weigh-in Day, for Participants whose Weigh-in that day was below
-// their Starting Weight. `yesterdaysWeights` maps a userId to the weight recorded
+// The Weight-loss Percentage, rounded to one decimal like the backend does in
+// services/scoring/weightLoss.js. Null without both weights.
+function weightLossPercentage(startingWeight, weight) {
+  if (!(startingWeight > 0 && weight > 0)) return null;
+  return Math.round(Math.max(0, ((startingWeight - weight) / startingWeight) * 100) * 10) / 10;
+}
+
+// The day after a Weigh-in Day, for Participants whose Weigh-in that day was at least
+// 0.1% below their Starting Weight. The card must hold no weight, only the percentage
+// (docs/adr/0004). `yesterdaysWeights` maps a userId to the weight recorded
 // for yesterday. None after the last day, also not for a Weigh-in on it.
 function dueWeightLossCards(challenges, { posted, now, timeZone, participants, users, yesterdaysWeights }) {
   const today = dayOf(now, timeZone);
   const yesterday = addDays(today, -1);
   const weighedIn = activeOn(challenges, today).filter((c) => isActiveOn(c, yesterday) && isWeighInDay(c, yesterday));
   return notPosted(eachParticipant(weighedIn, { participants, users }).flatMap(({ challenge, participant, user, name }) => {
-    const weight = yesterdaysWeights.get(participant.userId);
-    const lost = (participant.startingWeight - weight).toFixed(1);
-    if (!(weight > 0) || !(lost > 0)) return [];
+    const lost = weightLossPercentage(participant.startingWeight, yesterdaysWeights.get(participant.userId));
+    if (!lost) return [];
     return announcement(challenge, {
       key: keys.weightLoss(idOf(challenge), participant.userId, yesterday),
       messageType: 'weightLossCard',
-      message: `Congratulations ${name}! You've lost ${lost} pounds since the start of the challenge. That's amazing progress - keep up the great work!`,
-      cardData: { userName: name, weightLost: lost, startingWeight: participant.startingWeight, currentWeight: weight },
+      message: `Congratulations ${name}! You've lost ${lost.toFixed(1)}% of your starting weight since the start of the challenge. That's amazing progress - keep up the great work!`,
+      cardData: { userName: name, weightLossPercentage: lost },
       ...personal(participant, user),
     });
   }), posted);
