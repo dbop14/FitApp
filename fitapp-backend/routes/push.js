@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { requireUser } = require('../middleware/challengeAccess');
 const webpush = require('web-push');
 const PushSubscription = require('../models/PushSubscription');
 const User = require('../models/User');
@@ -38,6 +39,9 @@ if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
   console.log('✅ VAPID keys configured for push notifications');
 }
 
+// Notifications carry chat messages, so devices belong to the signed-in User only.
+router.use(requireUser);
+
 // GET VAPID public key (needed for frontend subscription)
 router.get('/vapid-public-key', (req, res) => {
   res.json({ publicKey: VAPID_PUBLIC_KEY });
@@ -46,10 +50,11 @@ router.get('/vapid-public-key', (req, res) => {
 // POST register push subscription
 router.post('/subscribe', async (req, res) => {
   try {
-    const { subscription, userId } = req.body;
+    const { subscription } = req.body;
+    const userId = req.user.googleId;
 
-    if (!subscription || !userId) {
-      return res.status(400).json({ error: 'Missing subscription or userId' });
+    if (!subscription) {
+      return res.status(400).json({ error: 'Missing subscription' });
     }
 
     const normalizedSubscription = normalizeSubscription(subscription);
@@ -86,10 +91,11 @@ router.post('/subscribe', async (req, res) => {
 // POST unsubscribe
 router.post('/unsubscribe', async (req, res) => {
   try {
-    const { endpoint, userId } = req.body;
+    const { endpoint } = req.body;
+    const userId = req.user.googleId;
 
-    if (!endpoint || !userId) {
-      return res.status(400).json({ error: 'Missing endpoint or userId' });
+    if (!endpoint) {
+      return res.status(400).json({ error: 'Missing endpoint' });
     }
 
     await PushSubscription.findOneAndDelete({ endpoint, userId });
@@ -103,10 +109,7 @@ router.post('/unsubscribe', async (req, res) => {
 
 // POST send a test push notification for current user
 router.post('/test', async (req, res) => {
-  const userId = req.body.userId || req.user?.sub;
-  if (!userId) {
-    return res.status(400).json({ error: 'Missing userId' });
-  }
+  const userId = req.user.googleId;
 
   try {
     await sendPushNotification(

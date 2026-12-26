@@ -7,7 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - UI overhaul
 
+### Security
+- Challenges are private: every challenge, leaderboard and chat route checks who is signed in, and
+  only Participants can see a Challenge. Joining needs the Challenge Code. Public challenges are gone.
+- The token in a Google Health connect link no longer works as a sign-in.
+- Challenge photos must really be JPG, PNG, GIF or WebP images; the file's name and label are ignored.
+
+### Fixed
+- The app checks for new chat messages every 10 seconds again, not over 100 times a second.
+- Challenge photos upload on a new server, and a failed photo no longer deletes the new challenge.
+- Bot: weigh-in reminders are sent again, and "first weigh-in" wording appears on the first Weigh-in Day
+- Bot: Challenges saved with a start or end time get their start reminder and are covered from their
+  first day to the end of their last
+- Bot: goal bonus cards no longer repeat in the evening when the bot runs in UTC
+
 ### Changed
+- Bot: the start reminder gives the date of the first Weigh-in Day instead of asking for a Starting Weight
+- Points v2: the Data Source lock lasts until the result is official, 48 hours after the last day,
+  and stays in place if someone leaves and rejoins. The one-time move from Google Fit or Fitbit can now
+  go to WHOOP as well as Google Health, and past days that already have steps keep them.
+- Points v2: Starting Weight comes only from a Participant's first Weigh-in. A weight from another
+  day is still saved, and the app says that it won't count. Classic is unchanged.
+- Bot: every Announcement appears in the app's chat even when Matrix is down or a Challenge has no Matrix
+  room, and is posted only once
+- Bot: the weight-loss card goes only to Participants whose Weigh-in the day before was below their
+  Starting Weight, and the welcome card only to people who joined in the last 24 hours
+- Bot: the Winner is announced once, at 10:00 after the result is official, in both scoring modes. Tied
+  Winners share one card, and there is no Winner if the top score is 0. A failed announcement is tried
+  again daily for up to 7 days
+- Scores freeze at the Official Result: when a Classic challenge ends, and 48 hours later for Points v2.
+  After a challenge's last day its dates can't change either.
+- A challenge's rules are fixed once it starts: the step goal, start date, weigh-in day and scoring mode
+  can't change, and the end date can only move later. Before that, all of them can now be edited in the
+  app. The "End" button, which never saved anything, is gone.
+- New Challenges use Points v2 unless Classic is chosen
+- Wording matches the glossary: Participant, Challenge Admin, Effort (the raw number) and Effort Points
 - New app shell: bottom tab bar on phones, icon rail on tablets, full sidebar on desktop
 - Sticky blue-gradient page headers; gradients used as accents (headers, steps hero, chat cards)
 - Card-based layouts redesigned for phone, tablet and desktop (multi-column grids on larger screens)
@@ -16,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shared Modal (bottom sheet on phones), Button, Card, Avatar, Switch and EmptyState components
 
 ### Added
+- A Challenge Admin can hand the role to another Participant, and can then leave the Challenge
 - Dark mode: follows the device setting, with a quick toggle in the header/sidebar and a
   Light / Dark / System choice under Settings > Appearance
 

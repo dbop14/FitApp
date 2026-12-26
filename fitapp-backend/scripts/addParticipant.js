@@ -37,7 +37,7 @@ async function main() {
   const participant = new ChallengeParticipant({
     challengeId: String(challenge._id),
     userId: String(user._id),
-    startingWeight: user.weight || 0,
+    startingWeight: challenge.scoringMode === 'v2' ? null : user.weight || 0, // v2: set from the first Weigh-in
     lastWeight: user.weight || 0,
     lastStepDate: user.lastSync || new Date(),
     lastStepCount: user.steps || 0,

@@ -51,7 +51,11 @@ const ChatMessageSchema = new mongoose.Schema({
   cardData: {
     type: mongoose.Schema.Types.Mixed, // For flexible card data
     required: false
-  }
+  },
+  // Names a bot Announcement for good ('winner:<challengeId>'), so it is saved once.
+  announcementKey: String
 });
+
+ChatMessageSchema.index({ announcementKey: 1 }, { unique: true, partialFilterExpression: { announcementKey: { $type: 'string' } } });
 
 module.exports = mongoose.model('ChatMessage', ChatMessageSchema); 

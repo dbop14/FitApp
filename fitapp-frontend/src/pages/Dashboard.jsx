@@ -12,7 +12,7 @@ import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Avatar from '../components/ui/Avatar'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
-import { localYmd } from '../utils/weighIn'
+import { localYmd, weighInDayNote } from '../utils/weighIn'
 import { useUserData } from '../hooks/useUserData'
 import { useChallenges } from '../hooks/useChallenges'
 import { useQueryClient } from '@tanstack/react-query'
@@ -1019,6 +1019,9 @@ const Dashboard = () => {
                 tone="accent"
                 onClick={() => navigate('/weight-history')}
               >
+                {!shouldPromptForWeight && weighInDayNote(activeChallenge) && (
+                  <p className="mt-2 text-sm text-ink-muted">{weighInDayNote(activeChallenge)}</p>
+                )}
                 {shouldPromptForWeight && activeChallenge && (
                   <button
                     type="button"

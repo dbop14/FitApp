@@ -13,7 +13,8 @@ import Modal from '../components/ui/Modal'
 import EmptyState from '../components/ui/EmptyState'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import { API_BASE_URL } from '../utils/constants'
-import { getApiUrl, fetchWithAuth } from '../utils/apiService'
+import { getApiUrl, fetchWithAuth, authHeaders } from '../utils/apiService'
+import { weighInDayNote } from '../utils/weighIn'
 
 /**
  * Leaderboard Component - Refactored to align with unified design system
@@ -55,7 +56,8 @@ const Leaderboard = () => {
       try {
         // Trigger a data refresh by updating participant data
         await fetch(`${API_BASE_URL}/api/update-participant/${activeChallenge._id}/${user.sub}`, {
-          method: 'POST'
+          method: 'POST',
+          headers: authHeaders()
         })
         console.log('✅ Triggered leaderboard data refresh')
       } catch (err) {
@@ -208,7 +210,7 @@ const Leaderboard = () => {
 
     try {
       // First, validate the challenge code
-      const response = await fetch(`${API_BASE_URL}/api/challenge/code/${challengeCode.trim()}`)
+      const response = await fetch(`${API_BASE_URL}/api/challenge/code/${encodeURIComponent(challengeCode.trim())}`, { headers: authHeaders() })
       
       if (!response.ok) {
         const errorText = await response.text()
@@ -251,18 +253,14 @@ const Leaderboard = () => {
 
     try {
       // Join the challenge using the leaderboard participants endpoint
-      const jwtToken = localStorage.getItem('fitapp_jwt_token')
       const participantResponse = await fetch(`${API_BASE_URL}/api/leaderboard/${validatedChallenge._id}/participants`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': jwtToken ? `Bearer ${jwtToken}` : ''
+          ...authHeaders()
         },
         body: JSON.stringify({
-          userId: user.sub,
-          email: user.email,
-          name: user.name,
-          picture: user.picture,
+          challengeCode: challengeCode.trim(),
           startingWeight: weight
         })
       })
@@ -270,8 +268,9 @@ const Leaderboard = () => {
       if (participantResponse.ok) {
         console.log('✅ Successfully joined challenge')
         
-        // Save challenge to context
-        saveChallenge(validatedChallenge)
+        // Save challenge to context (the join screen only had its name and dates)
+        const { challenge: joinedChallenge } = await participantResponse.json()
+        saveChallenge(joinedChallenge)
         
         // Small delay to ensure backend has processed the participant record
         await new Promise(resolve => setTimeout(resolve, 500))
@@ -300,7 +299,7 @@ const Leaderboard = () => {
           setStartingWeight('')
           setShowStartingWeightModal(false)
           setValidatedChallenge(null)
-          saveChallenge(validatedChallenge)
+          saveChallenge(error.challenge)
           // Navigate to challenge page
           setTimeout(() => {
             navigate('/challenges')
@@ -501,7 +500,7 @@ const Leaderboard = () => {
         }
       >
         <p className="mb-4 text-sm text-ink-muted">
-          Enter the challenge code from your friend or the challenge creator.
+          Enter the challenge code from your friend or the Challenge Admin.
         </p>
         <label className="label" htmlFor="join-code">
           Challenge code
@@ -542,7 +541,11 @@ const Leaderboard = () => {
             <Icon name="trophy" className="mt-0.5 h-5 w-5 shrink-0" />
             <div>
               <p className="font-semibold">{validatedChallenge.name}</p>
-              <p className="opacity-90">This weight is used to track your progress through the challenge.</p>
+              <p className="opacity-90">
+                {weighInDayNote(validatedChallenge)
+                  ? `${weighInDayNote(validatedChallenge)} This one is only shown until your first weigh-in, which sets your starting weight.`
+                  : 'This weight is used to track your progress through the challenge.'}
+              </p>
             </div>
           </div>
         )}

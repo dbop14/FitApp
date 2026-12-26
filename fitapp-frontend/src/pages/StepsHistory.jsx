@@ -552,7 +552,7 @@ const StepsHistory = () => {
                   <div>
                     <div className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
                       <Icon name="flame" className="h-4 w-4 text-orange-600" />
-                      Effort Points
+                      Effort
                     </div>
                     <div className="mt-1 text-2xl font-bold text-ink">{displayDay.effortPoints ?? 0}</div>
                     <div className="text-xs text-ink-muted">

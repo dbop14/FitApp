@@ -42,15 +42,15 @@ Branch `feature/points-v2`. Tests: `fitapp-backend/test/security.test.js` (`npm 
 2. **`ADMIN_GOOGLE_IDS`.** Add your Google ID to `development/.env` and production's `stack.env` if you want to use the admin endpoints.
 3. Dev now has a random `JWT_SECRET` in `development/.env`, so dev users sign in again once.
 
-## Still open (flagged, not changed)
+## Challenge privacy (finished in #3)
 
-These accept unauthenticated requests or trust an ID from the URL/body. Fixing them means moving every route in `routes/challenge.js` and `routes/leaderboard.js` to `req.user.googleId`, with matching frontend changes, so it is a separate piece of work.
+Phase 0 left the challenge and leaderboard routes open. They now follow [ADR 0004](adr/0004-challenges-are-private.md). Tests: `fitapp-backend/test/challenge-access.test.js`.
 
-| Endpoint | Risk |
-|---|---|
-| `POST /api/update-participant/:challengeId/:googleId` | no auth; recomputes and saves a participant's points |
-| `GET /api/sync-google-fit/:googleId` | no auth; triggers a sync and history write with that user's tokens |
-| `PUT /api/challenge/:challengeId` (index.js) | no auth; admin check uses `userGoogleId` from the body |
-| `routes/challenge.js` (mounted without auth) | create/update/delete challenges, photos, join; `PUT /:challengeId/participant/:userId/weight` **writes weight** for any user; admin checks trust `userGoogleId` from the body |
-| `routes/leaderboard.js` (mounted without auth) | add/remove participants for any user |
-| `GET /api/user/userdata?googleId=` | JWT required, but any user can trigger a sync of, and read, another user's data |
+- Every challenge, leaderboard and chat route needs a signed-in User. Who is acting comes only from the JWT; IDs, names and emails in the body are ignored. The guards are in `middleware/challengeAccess.js` and `middleware/requireSelf.js`.
+- Only Participants can read a Challenge, its leaderboard or its chat. Only the Challenge Admin can edit it, change its photo or delete it. Weight and participation can only be changed by the User they belong to.
+- Joining (`POST /api/leaderboard/:challengeId/participants`) needs the Challenge Code. Looking a code up returns only the ID, name and start date.
+- The stored email decides Challenge membership in `user-challenges`, so it is now written only by Google sign-in, not by `save-user` or `userdata`.
+- `sync-google-fit`, `sync-step-points`, `user-data`, `user-rank` and everything under `/api/user` work only on the caller's own data.
+- Push notifications carry chat messages, so a device can only be subscribed for the signed-in User.
+- The bot's `x-bot-secret` can read leaderboards, read and post chat, and sync Users. It is refused elsewhere on challenge routes.
+- Removed: the public Challenge list, `isPublic`, `GET /api/challenge/user/:userEmail`, `POST /api/challenge/join/:challengeId`, the chat `welcome` route, and the duplicate challenge routes in `index.js`.

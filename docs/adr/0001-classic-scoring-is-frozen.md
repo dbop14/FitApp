@@ -6,4 +6,4 @@ FitApp has two Scoring Modes. Rather than migrate existing Challenges or retire 
 
 - `fitapp-backend/test/classic-scoring.test.js` pins Classic's behaviour. Don't edit its expectations to make a change pass.
 - Classic keeps its quirks. For example, it scores a weight from any day, where Points v2 needs a Weigh-in.
-- Points v2 is the intended default for new Challenges ([#4](https://github.com/dbop14/FitApp/issues/4)). The database default must stay `classic`, because older Challenges have no stored mode.
+- New Challenges default to Points v2, set when a Challenge is created ([#4](https://github.com/dbop14/FitApp/issues/4)). The database default must stay `classic`, because older Challenges have no stored mode.

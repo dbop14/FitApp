@@ -12,7 +12,7 @@ const GOOGLE_HEALTH_ERRORS = {
   expired: 'The connection took too long. Please try again.',
   access_denied: 'Google Health access was not granted.',
   disabled: 'Google Health is not available yet.',
-  locked: 'Your data source is locked for a Points v2 challenge you are in, so Google Health cannot become your source until it ends.',
+  locked: 'Your data source is locked for a Points v2 challenge you joined, so Google Health cannot become your source until its result is official.',
 }
 
 const SOURCE_LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', none: 'No source' }
@@ -21,7 +21,7 @@ const WHOOP_ERRORS = {
   scopes: 'Please allow access to cycles, workouts, body measurements and profile, then try again.',
   expired: 'The connection took too long. Please try again.',
   access_denied: 'WHOOP access was not granted.',
-  locked: 'Your data source is locked for a Points v2 challenge you are in, so WHOOP cannot become your source until it ends.',
+  locked: 'Your data source is locked for a Points v2 challenge you joined, so WHOOP cannot become your source until its result is official.',
   disabled: 'WHOOP is not available yet.',
 }
 
@@ -321,9 +321,14 @@ const DataSourceSettings = () => {
                     Locked source: {SOURCE_LABELS[sourceLocks[0].lockedSource] || sourceLocks[0].lockedSource}
                   </p>
                   <p className="opacity-90">
-                    You are in {sourceLocks.length === 1 ? `"${sourceLocks[0].challengeName}"` : `${sourceLocks.length} Points v2 challenges`}, which{' '}
-                    {sourceLocks.length === 1 ? 'uses' : 'use'} the source you had when you joined until {sourceLocks.length === 1 ? 'it ends' : 'they end'}.
+                    You joined {sourceLocks.length === 1 ? `"${sourceLocks[0].challengeName}"` : `${sourceLocks.length} Points v2 challenges`}, which{' '}
+                    {sourceLocks.length === 1 ? 'uses' : 'use'} the source you had when you joined until {sourceLocks.length === 1 ? 'its result is' : 'their results are'} official, 48 hours after the last day. Leaving a challenge doesn't end this.
                   </p>
+                  {sourceLocks.every((l) => ['google-fit', 'fitbit', 'none'].includes(l.lockedSource)) && (
+                    <p className="mt-1 opacity-90">
+                      You can move once to {sourceChoices}. After that you're locked to it. Past days keep their steps.
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -346,7 +351,7 @@ const DataSourceSettings = () => {
                 <div>
                   <p className="font-semibold">Fitbit is no longer syncing</p>
                   <p className="opacity-90">
-                    Fitbit shut down its old connection on October 30, 2026. Connect Google Health to sync your Fitbit data again.
+                    Fitbit shut down its old connection on October 30, 2026. Connect {sourceChoices} to sync your steps again.
                   </p>
                 </div>
               </div>
@@ -404,7 +409,7 @@ const DataSourceSettings = () => {
                       Max heart rate
                     </label>
                     <p className="mt-1 text-xs text-ink-muted">
-                      Used to work out Effort Points when your workouts don't include heart-rate zones. Leave blank to use {defaultMaxHeartRate} bpm. A rough guide is 220 minus your age.
+                      Used to work out your Effort when your workouts don't include heart-rate zones. Leave blank to use {defaultMaxHeartRate} bpm. A rough guide is 220 minus your age.
                     </p>
                     <div className="mt-3 flex items-center gap-2">
                       <div className="relative w-32">

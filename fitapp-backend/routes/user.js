@@ -11,6 +11,17 @@ const { ensureValidGoogleTokens } = require('../utils/googleAuth');
 const { fetchFitbitData, syncFitbitHistory } = require('../services/fitbitService');
 const { kgToLbs } = require('../utils/weightConversion');
 
+// Everything here is the signed-in user's own data. Only the bot may act for someone else.
+const notYours = (res) => res.status(403).json({ error: 'Not allowed for this user' });
+router.use((req, res, next) => {
+  const claimed = [req.query.googleId, req.body && req.body.googleId].filter((id) => id !== undefined);
+  if (req.user.isBot || claimed.every((id) => id === req.user.googleId)) return next();
+  return notYours(res);
+});
+router.param('googleId', (req, res, next, googleId) => (
+  req.user.isBot || googleId === req.user.googleId ? next() : notYours(res)
+));
+
 // POST /api/user/userdata - upsert user fitness data
 router.post('/userdata', async (req, res) => {
   // Writes steps and weight: the signed-in user's own data only (the bot may sync anyone).
@@ -45,7 +56,6 @@ router.post('/userdata', async (req, res) => {
     // Historical data should only update FitnessHistory, not the user's current state
     const updateFields = {
       name,
-      email,
       lastSync: new Date()
     };
     
@@ -72,7 +82,8 @@ router.post('/userdata', async (req, res) => {
     
     const user = await User.findOneAndUpdate(
       { googleId },
-      { $set: updateFields },
+      // The stored email comes only from Google sign-in: it decides challenge membership.
+      { $set: updateFields, ...(req.user.email && { $setOnInsert: { email: req.user.email } }) },
       { upsert: true, new: true }
     );
 

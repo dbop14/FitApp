@@ -53,7 +53,7 @@ The set of rules a Challenge uses to award points: Classic or Points v2.
 The original Scoring Mode: one point for each day the Step Goal is reached, plus Weight-loss Points. Its rules are frozen.
 
 **Points v2**:
-The current Scoring Mode and the intended default for new Challenges. It awards points for steps, reaching the Step Goal, Effort, strength sessions, weekly consistency and weight loss.
+The current Scoring Mode and the default for new Challenges. It awards points for steps, reaching the Step Goal, Effort, strength sessions, weekly consistency and weight loss.
 
 **Step Goal**:
 The daily step count a Challenge asks every Participant to reach.

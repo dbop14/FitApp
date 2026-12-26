@@ -2,6 +2,9 @@
 process.env.JWT_SECRET = 'test-secret-not-a-placeholder';
 process.env.ADMIN_GOOGLE_IDS = 'admin-google-id';
 process.env.BOT_PASSWORD = 'bot-secret-for-tests';
+// Read once when routes/auth.js loads. Without them /api/auth/google answers 500.
+process.env.GOOGLE_CLIENT_ID = 'test-client';
+process.env.GOOGLE_CLIENT_SECRET = 'test-secret';
 process.env.NODE_ENV = 'test';
 // Never talk to the real dev Synapse from tests (challenge creation makes rooms).
 process.env.MATRIX_HOMESERVER_URL = 'http://127.0.0.1:9';

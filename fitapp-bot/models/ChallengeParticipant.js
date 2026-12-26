@@ -4,6 +4,7 @@ const ChallengeParticipantSchema = new mongoose.Schema({
   challengeId: { type: String, required: true },
   userId: { type: String, required: true },
   startingWeight: { type: Number, required: false }, // Optional - set to null until confirmed on first weigh-in day
+  startingWeightDate: { type: String }, // Points v2: 'YYYY-MM-DD' of the Weigh-in that set startingWeight
   lastWeight: { type: Number },
   lastStepDate: { type: Date },
   lastStepPointTimestamp: { type: Date }, // Timestamp when last step point was earned (for 24-hour window)

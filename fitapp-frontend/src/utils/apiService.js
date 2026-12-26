@@ -2,6 +2,10 @@
 let lastJWTLogTime = 0;
 let jwtLogCount = 0;
 
+// For plain fetch calls that read the error response themselves (fetchWithAuth throws)
+// or send FormData (which must set its own Content-Type).
+export const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('fitapp_jwt_token') || ''}` });
+
 // Utility function for making authenticated API calls
 export const fetchWithAuth = async (url, options = {}) => {
   const jwtToken = localStorage.getItem('fitapp_jwt_token');

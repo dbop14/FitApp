@@ -8,6 +8,7 @@ import DashboardStates from './ui/DashboardStates'
 import { DEFAULT_AVATAR, API_BASE_URL } from '../utils/constants'
 import Icon from './ui/Icon'
 import { useLeaderboard } from '../hooks/useLeaderboard'
+import { authHeaders } from '../utils/apiService'
 
 const ChallengeDashboard = () => {
   const { challenge, clearChallenge } = useChallenge()
@@ -100,11 +101,9 @@ const ChallengeDashboard = () => {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
+          ...authHeaders()
         },
-        body: JSON.stringify({
-          ...updatedData,
-          userGoogleId: user.sub
-        })
+        body: JSON.stringify(updatedData)
       })
 
       if (response.ok) {

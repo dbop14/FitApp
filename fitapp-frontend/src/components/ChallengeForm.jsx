@@ -1,6 +1,7 @@
 import { useState, useEffect, useContext } from 'react'
 import { UserContext } from '../context/UserContext'
 import { API_BASE_URL } from '../utils/constants'
+import { authHeaders } from '../utils/apiService'
 import { compressImage } from '../utils/imageCompression'
 import Modal from './ui/Modal'
 import Icon from './ui/Icon'
@@ -17,7 +18,7 @@ const ChallengeForm = ({ onCreate, onClose }) => {
   const botAvatar = undefined
   const [challengeCode, setChallengeCode] = useState('')
   const [weighInDay, setWeighInDay] = useState('monday')
-  const [scoringMode, setScoringMode] = useState('classic')
+  const [scoringMode, setScoringMode] = useState('v2')
   const [selectedPhoto, setSelectedPhoto] = useState(null)
   const [photoPreview, setPhotoPreview] = useState(null)
   
@@ -69,7 +70,6 @@ const ChallengeForm = ({ onCreate, onClose }) => {
   const handleSubmit = async (e) => {
     e.preventDefault()
 
-    const token = localStorage.getItem('fitapp_access_token')
     // Combine date and time for start and end
     const startDateTime = startDate && startTime ? `${startDate}T${startTime}:00` : startDate
     const endDateTime = endDate && endTime ? `${endDate}T${endTime}:00` : endDate
@@ -100,11 +100,6 @@ const ChallengeForm = ({ onCreate, onClose }) => {
       botName,
       botAvatar,
       challengeCode,
-      isPublic: true, // Default to public
-      creatorEmail: user?.email, // Add creator's email for backend
-      userGoogleId: user?.sub, // Add creator's Google ID for admin field
-      picture: user?.picture, // Add creator's profile picture
-      userName: user?.name, // Add creator's actual name
       startingWeight: null, // Starting weight will be set on first weigh-in day
       weighInDay,
       scoringMode
@@ -125,8 +120,8 @@ const ChallengeForm = ({ onCreate, onClose }) => {
       const res = await fetch(`${API_BASE_URL}/api/challenge`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
-          // Removed Authorization header since backend doesn't require it
+          'Content-Type': 'application/json',
+          ...authHeaders()
         },
         body: JSON.stringify(challengeData)
       })
@@ -144,25 +139,24 @@ const ChallengeForm = ({ onCreate, onClose }) => {
       
       // If photo was selected, upload it
       let updatedChallenge = result.challenge
+      let photoProblem = null
       if (selectedPhoto && result.challenge._id) {
         try {
-          const photoResult = await uploadChallengePhoto(result.challenge._id, selectedPhoto)
-          console.log('✅ Photo uploaded successfully')
-          // Update challenge object with photo URL
-          updatedChallenge = { ...result.challenge, photo: photoResult }
+          const photo = await uploadChallengePhoto(result.challenge._id, selectedPhoto)
+          updatedChallenge = { ...result.challenge, photo }
         } catch (photoError) {
+          // Keep the challenge: a photo can be added later.
           console.error('❌ Photo upload failed:', photoError)
-          // If photo upload fails, delete the challenge and show error
-          await fetch(`${API_BASE_URL}/api/challenge/${result.challenge._id}`, {
-            method: 'DELETE'
-          })
-          throw new Error(`Challenge creation failed: ${photoError.message}`)
+          photoProblem = photoError.message
         }
       }
       
       onCreate(updatedChallenge)
       // Close the modal after successful creation
       onClose?.()
+      if (photoProblem) {
+        alert(`Your challenge was created, but the photo didn't upload: ${photoProblem}\n\nYou can add a photo later: open the challenge info and choose Edit.`)
+      }
       
     } catch (err) {
       console.error('❌ Backend error details:', err)
@@ -178,34 +172,17 @@ const ChallengeForm = ({ onCreate, onClose }) => {
   }
 
   const uploadChallengePhoto = async (challengeId, photoFile) => {
-    try {
-      const formData = new FormData()
-      formData.append('photo', photoFile)
+    const formData = new FormData()
+    formData.append('photo', photoFile)
 
-      const res = await fetch(`${API_BASE_URL}/api/challenge/${challengeId}/photo`, {
-        method: 'POST',
-        body: formData
-      })
-
-      if (!res.ok) {
-        const errorText = await res.text()
-        console.error('❌ Photo upload failed:', errorText)
-        
-        // Check if it's a file size error
-        if (errorText.includes('File too large') || errorText.includes('MulterError')) {
-          throw new Error('File is too large. Maximum size is 5MB. Please choose a smaller image.')
-        }
-        
-        throw new Error(`Photo upload failed: ${errorText}`)
-      }
-
-      const result = await res.json()
-      console.log('✅ Photo uploaded successfully:', result)
-      return result.photo
-    } catch (err) {
-      console.error('❌ Photo upload error:', err)
-      throw new Error(`Photo upload failed: ${err.message}`)
-    }
+    const res = await fetch(`${API_BASE_URL}/api/challenge/${challengeId}/photo`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: formData
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(body.error || 'Please try again.')
+    return body.photo
   }
 
   return (
@@ -257,7 +234,7 @@ const ChallengeForm = ({ onCreate, onClose }) => {
               onChange={handlePhotoChange}
               className="input file:mr-3 file:rounded-lg file:border-0 file:bg-brand-soft file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-brand-ink"
             />
-            <p className="text-xs text-ink-muted">Optional. Compressed automatically. Max 5MB. JPG, PNG or GIF.</p>
+            <p className="text-xs text-ink-muted">Optional. Compressed automatically. Max 5MB. JPG, PNG, GIF or WebP.</p>
           </div>
         </div>
 
@@ -284,8 +261,8 @@ const ChallengeForm = ({ onCreate, onClose }) => {
           <legend className="label">Scoring</legend>
           <div className="grid grid-cols-1 gap-2">
             {[
-              { value: 'classic', title: 'Classic', icon: 'target', text: 'Points for each day you reach the step goal, plus weight-loss points at the end.' },
-              { value: 'v2', title: 'Points v2', icon: 'sparkles', text: 'Points for steps, a daily goal bonus, workouts (Effort Points), strength sessions, a weekly consistency bonus and weight loss. Each member\'s data source is locked when they join.' },
+              { value: 'v2', title: 'Points v2', icon: 'sparkles', text: 'Points for steps, a daily goal bonus, workouts (Effort Points), strength sessions, a weekly consistency bonus and weight loss. Each participant\'s data source is locked when they join.' },
+              { value: 'classic', title: 'Classic', icon: 'target', text: 'Points for each day you reach the step goal, plus weight-loss points, updated throughout the challenge.' },
             ].map((opt) => {
               const selected = scoringMode === opt.value
               return (

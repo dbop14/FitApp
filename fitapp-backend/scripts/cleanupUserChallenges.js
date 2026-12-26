@@ -90,6 +90,7 @@ async function cleanupUserChallenges(userEmail) {
           challengeName: challenge.name,
           userId: user.googleId,
           userWeight: user.weight || 0,
+          v2: challenge.scoringMode === 'v2',
           userSteps: user.steps || 0,
           userLastSync: user.lastSync || new Date()
         });
@@ -122,7 +123,7 @@ async function cleanupUserChallenges(userEmail) {
           const newParticipant = new ChallengeParticipant({
             challengeId: action.challengeId,
             userId: action.userId,
-            startingWeight: action.userWeight,
+            startingWeight: action.v2 ? null : action.userWeight, // v2: set from the first Weigh-in
             lastWeight: action.userWeight,
             lastStepDate: action.userLastSync,
             lastStepCount: action.userSteps,

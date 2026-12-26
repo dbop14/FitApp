@@ -36,7 +36,7 @@ const ReconnectBanner = () => {
 
   const choices = [status.googleHealthEnabled && 'Google Health', status.whoopEnabled && 'WHOOP'].filter(Boolean).join(' or ')
   const MESSAGES = {
-    fitbit: 'Fitbit shut down its old connection, so your steps are not syncing. Reconnect through Google Health to keep earning points.',
+    fitbit: `Fitbit shut down its old connection, so your steps are not syncing. Connect ${choices} to keep earning points.`,
     'google-fit': `Google Fit shuts down at the end of 2026. Switch to ${choices} to keep your steps syncing.`,
     none: `Connect ${choices} to start syncing your steps and workouts.`,
     whoop: 'Your WHOOP connection stopped working. Reconnect to keep your steps syncing.',

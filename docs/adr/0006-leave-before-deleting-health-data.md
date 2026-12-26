@@ -8,7 +8,7 @@ We rejected two alternatives. Making people wait for the Challenge to end could 
 
 ## Consequences
 
-- Deletion isn't built yet ([#45](https://github.com/dbop14/FitApp/issues/45), [#46](https://github.com/dbop14/FitApp/issues/46), [#51](https://github.com/dbop14/FitApp/issues/51)), and neither is handing over the Challenge Admin role ([#9](https://github.com/dbop14/FitApp/issues/9)).
+- Deletion isn't built yet ([#45](https://github.com/dbop14/FitApp/issues/45), [#46](https://github.com/dbop14/FitApp/issues/46), [#51](https://github.com/dbop14/FitApp/issues/51)).
 - Leaving must stay possible until the Official Result. If it is ever blocked earlier, people could be unable to delete their data in time.
 - The Source Lock survives deletion, so deleting is not a way to switch Data Source ([ADR-0002](0002-data-source-locks-during-points-v2.md)).
 - Someone who deletes and then rejoins may not get their deleted days back.

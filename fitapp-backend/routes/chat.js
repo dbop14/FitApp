@@ -1,13 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const ChatMessage = require('../models/ChatMessage');
-const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
 const User = require('../models/User');
+const { requireParticipantOrBot } = require('../middleware/challengeAccess');
 const { sendPushNotification } = require('./push');
 
 // GET chat messages for a challenge
-router.get('/:challengeId/messages', async (req, res) => {
+router.get('/:challengeId/messages', requireParticipantOrBot, async (req, res) => {
   const { challengeId } = req.params;
   
   // Validate challengeId
@@ -32,72 +32,33 @@ router.get('/:challengeId/messages', async (req, res) => {
 });
 
 // POST a new chat message
-router.post('/:challengeId/messages', async (req, res) => {
+router.post('/:challengeId/messages', requireParticipantOrBot, async (req, res) => {
   const { challengeId } = req.params;
-  const { sender, message, isBot = false, isSystem = false, isOwn = false, userId, userEmail } = req.body;
+  const { sender, message, isBot = false, isSystem = false, isOwn = false } = req.body;
+  // Only the bot may say who a message is from; a person always posts as themselves.
+  const fromBot = Boolean(req.user.isBot);
+  const userId = fromBot ? req.body.userId : req.user.googleId;
   
-  console.log('📝 Chat message request:', {
-    challengeId,
-    sender,
-    message: message?.substring(0, 50) + '...',
-    isBot,
-    isSystem,
-    isOwn,
-    userId,
-    userEmail
-  });
-  
-  if (!sender || !message) {
+  if (typeof message !== 'string' || !message || (fromBot && !sender)) {
     return res.status(400).json({ error: 'Missing required fields: sender and message' });
   }
   
   try {
-    // For user messages, verify the user is a participant in this challenge
-    if (!isBot && !isSystem && userId && userEmail) {
-      console.log('🔍 Verifying user participation for:', { challengeId, userId, userEmail });
-      
-      // Check if user is a participant in this challenge
-      const participant = await ChallengeParticipant.findOne({ 
-        challengeId, 
-        userId 
-      });
-      
-      console.log('🔍 Participant check result:', participant ? 'Found' : 'Not found');
-      
-      if (!participant) {
-        console.log('❌ User not a participant in challenge:', { challengeId, userId });
-        return res.status(403).json({ 
-          error: 'You are not a participant in this challenge' 
-        });
-      }
-      
-      // Verify the user exists in our database
+    if (!fromBot) {
       const user = await User.findOne({ googleId: userId });
-      console.log('🔍 User verification result:', user ? 'Found' : 'Not found');
-      
       if (!user) {
-        console.log('❌ User not found in database:', { userId });
-        return res.status(403).json({ 
-          error: 'User not found in database' 
-        });
+        return res.status(403).json({ error: 'User not found in database' });
       }
+      const verifiedSender = user.name || 'Participant';
       
-      // Use the verified user name from our database
-      const verifiedSender = user.name || sender;
-      
-            const newMessage = new ChatMessage({
-              challengeId,
-              sender: verifiedSender,
-              message,
-              isBot,
-              isSystem,
-              isOwn,
-              userId: userId,
-              userPicture: user.picture,
-              messageType: req.body.messageType || 'text', // Support card message types
-              cardData: req.body.cardData || undefined, // Support card data
-              imageUrl: req.body.imageUrl || undefined // Support image URLs
-            });
+      // Bot, system and card messages come only from the bot.
+      const newMessage = new ChatMessage({
+        challengeId,
+        sender: verifiedSender,
+        message,
+        userId,
+        userPicture: user.picture
+      });
       
       await newMessage.save();
       
@@ -128,10 +89,15 @@ router.post('/:challengeId/messages', async (req, res) => {
       
       res.status(201).json(newMessage);
     } else {
-      console.log('🤖 Processing bot/system message or message without userId/userEmail');
-      
-      // For bot and system messages, no verification needed
+      // An Announcement carries a key and is saved and pushed only once. The unique
+      // index decides, so it must exist before the first one is saved.
+      const { announcementKey } = req.body;
+      if (announcementKey !== undefined) {
+        if (typeof announcementKey !== 'string' || !announcementKey) return res.status(400).json({ error: 'Invalid announcementKey' });
+        await ChatMessage.createIndexes(); // not init(), which would remember one failure for good
+      }
       const newMessage = new ChatMessage({
+        announcementKey,
         challengeId,
         sender,
         message,
@@ -145,7 +111,12 @@ router.post('/:challengeId/messages', async (req, res) => {
         imageUrl: req.body.imageUrl || undefined // Support image URLs
       });
       
-      await newMessage.save();
+      try {
+        await newMessage.save();
+      } catch (err) {
+        if (err.code === 11000 && err.keyPattern?.announcementKey) return res.json({ duplicate: true });
+        throw err;
+      }
       
       console.log('✅ Bot/system message saved successfully:', { messageId: newMessage._id, challengeId, sender, userId: newMessage.userId });
       
@@ -174,38 +145,6 @@ router.post('/:challengeId/messages', async (req, res) => {
   } catch (err) {
     console.error('❌ Error creating chat message:', err);
     res.status(500).json({ error: 'Failed to create chat message', details: err.message });
-  }
-});
-
-// POST a welcome message for a new participant
-router.post('/:challengeId/welcome/:participantName', async (req, res) => {
-  const { challengeId, participantName } = req.params;
-  
-  try {
-    // Get challenge info for the welcome message
-    const challenge = await Challenge.findById(challengeId);
-    if (!challenge) {
-      return res.status(404).json({ error: 'Challenge not found' });
-    }
-    
-    const botName = challenge.botName || 'Fitness Motivator';
-    
-    const welcomeMessage = new ChatMessage({
-      challengeId,
-      sender: botName,
-      message: `Welcome ${participantName} to the ${challenge.name} challenge! Let's crush those fitness goals together!`,
-      isBot: true,
-      timestamp: new Date()
-    });
-    
-    await welcomeMessage.save();
-    
-    console.log(`✅ Added welcome message for ${participantName} in challenge ${challenge.name}`);
-    
-    res.status(201).json(welcomeMessage);
-  } catch (err) {
-    console.error('Error creating welcome message:', err);
-    res.status(500).json({ error: 'Failed to create welcome message', details: err.message });
   }
 });
 

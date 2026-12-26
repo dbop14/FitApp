@@ -108,10 +108,10 @@ const NotificationPermissionDialog = () => {
       <p className="text-sm text-ink-muted">Stay updated on challenge activity. Get notified when:</p>
       <ul className="mt-3 space-y-2 text-sm text-ink">
         {[
-          { icon: 'target', text: 'Members earn step points' },
+          { icon: 'target', text: 'Participants earn step points' },
           { icon: 'steps', text: 'Daily step progress updates are posted' },
           { icon: 'trending-down', text: 'Weight loss achievements are celebrated' },
-          { icon: 'users', text: 'New members join your challenges' },
+          { icon: 'users', text: 'New participants join your challenges' },
         ].map((i) => (
           <li key={i.text} className="flex items-center gap-3">
             <Icon name={i.icon} className="h-4 w-4 shrink-0 text-brand-ink" />

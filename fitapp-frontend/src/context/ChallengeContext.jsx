@@ -9,7 +9,7 @@ export const useChallenge = () => useContext(ChallengeContext)
 export const ChallengeProvider = ({ children }) => {
   const [challenge, setChallenge] = useState(null)
 
-  // Validate challenge against backend - must exist AND be active
+  // Fetch the backend's current copy of a challenge. Falsy unless it still exists AND is active.
   const validateChallenge = async (challengeData, userData) => {
     if (!challengeData?._id || !userData?.sub) {
       return false
@@ -44,7 +44,7 @@ export const ChallengeProvider = ({ children }) => {
         const now = new Date()
         const isActive = !validChallenge.endDate || new Date(validChallenge.endDate) >= now
         
-        return isActive // Only return true if challenge is active
+        return isActive && validChallenge
       }
       return false
     } catch (error) {
@@ -67,11 +67,12 @@ export const ChallengeProvider = ({ children }) => {
           // Only load if challenge was saved with current user's email/ID
           if (challengeData.savedForUser === userData.email || challengeData.savedForUser === userData.sub) {
             // Validate that the challenge still exists on the backend and is not deleted
-            const isValid = await validateChallenge(challengeData, userData)
+            const current = await validateChallenge(challengeData, userData)
             
-            if (isValid) {
+            if (current) {
               console.log('✅ Loading valid active challenge data for current user');
-              setChallenge(challengeData)
+              // Use the backend's copy: the saved one may name an old Challenge Admin
+              setChallenge({ ...current, savedForUser: challengeData.savedForUser })
             } else {
               console.log('🗑️ Challenge no longer exists, is deleted, or is not active - clearing from localStorage');
               localStorage.removeItem('fitapp_challenge')
@@ -102,11 +103,14 @@ export const ChallengeProvider = ({ children }) => {
       if (currentUser) {
         try {
           const userData = JSON.parse(currentUser)
-          validateChallenge(challenge, userData).then(isValid => {
-            if (!isValid) {
+          validateChallenge(challenge, userData).then(current => {
+            if (!current) {
               console.log('🗑️ Periodic validation: Challenge is no longer valid, clearing')
               localStorage.removeItem('fitapp_challenge')
               setChallenge(null)
+            } else if (current.admin !== challenge.admin) {
+              // The Challenge Admin role was passed on: show the right controls
+              setChallenge(c => (c?._id === current._id ? { ...c, admin: current.admin } : c))
             }
           })
         } catch (error) {
@@ -137,13 +141,12 @@ export const ChallengeProvider = ({ children }) => {
           return;
         }
         
-        const challengeWithAdmin = {
+        const savedChallenge = {
           ...data,
-          admin: 'you', // Or user.name if you're passing the current user
           savedForUser: userData.email || userData.sub // Track which user saved this
         }
-        setChallenge(challengeWithAdmin)
-        localStorage.setItem('fitapp_challenge', JSON.stringify(challengeWithAdmin)) // Use consistent key
+        setChallenge(savedChallenge)
+        localStorage.setItem('fitapp_challenge', JSON.stringify(savedChallenge)) // Use consistent key
         console.log('💾 Saved challenge data for user:', userData.email || userData.sub);
       } catch (error) {
         console.error('❌ Error saving challenge:', error);

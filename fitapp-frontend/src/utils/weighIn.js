@@ -28,6 +28,13 @@ export const isWeighInDayToday = (challenge, now = new Date()) => {
   return DAY_NAMES[today.getDay()] === String(challenge.weighInDay).toLowerCase()
 }
 
+// Points v2 counts only weights recorded on the Weigh-in Day. Null for Classic.
+export const weighInDayNote = (challenge) => {
+  if (challenge?.scoringMode !== 'v2' || !challenge.weighInDay) return null
+  const day = challenge.weighInDay.charAt(0).toUpperCase() + challenge.weighInDay.slice(1)
+  return `Only weights recorded on ${day} count in "${challenge.name}".`
+}
+
 // Local 'YYYY-MM-DD' for a date (defaults to today).
 export const localYmd = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
