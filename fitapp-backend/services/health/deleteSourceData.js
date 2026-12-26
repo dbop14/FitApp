@@ -23,25 +23,52 @@ const { storedWeightLossPercentage } = require('../scoring/weightLoss');
 const { toYmd, addDays, challengeDay, hasStarted, isPastOfficialAt, scoresAreClosed } = require('../scoring/officialResult');
 const { ACTIVITY_FIELDS, dayOrigins } = require('./dayOrigins');
 const { getHealthSourceName } = require('./index');
+const { takeTurn } = require('./legacyStorage');
 const { isLockedTo } = require('./sourceLock');
 
 // What each source keeps on the User, and how to end its connection.
 //   data       only there if the source is, or was, connected
 //   other      cleared too, but no sign of a connection
-//   connected  whether it can be the active source
-//   revoke     gets the User as it was before the deletion
+//   connected  whether it can become the active source; never for a Legacy Source
+//   revoke     gets a stand-in with the source's fields, and the User as it was before the
+//              deletion
+//
+// Google ends everything a User granted to FitApp when one token is revoked, also grants
+// made separately or to another client of the same Cloud project
+// (https://developers.google.com/identity/protocols/oauth2/web-server#incrementalAuth). So a
+// token isn't revoked while the User still needs the other Google source. Our copy goes.
 const SOURCES = {
   'google-health': {
     data: ['googleHealthAccessToken', 'googleHealthRefreshToken', 'googleHealthConnectedAt'],
     other: ['googleHealthTokenExpiry', 'googleHealthLastError'],
     connected: (user) => Boolean(user.googleHealthRefreshToken),
-    revoke: (user) => revokeToken(user.googleHealthRefreshToken || user.googleHealthAccessToken),
+    revoke: async (gone, user) => {
+      if (user.dataSource === 'google-fit' && (user.refreshToken || user.accessToken)) return;
+      await revokeToken(gone.googleHealthRefreshToken || gone.googleHealthAccessToken);
+    },
   },
   whoop: {
     data: ['whoopAccessToken', 'whoopRefreshToken', 'whoopConnectedAt', 'whoopUserId', 'profileWeightLbs'],
     other: ['whoopTokenExpiry', 'whoopLastError', 'whoopOAuthState', 'whoopOAuthStateExpiry'],
     connected: (user) => Boolean(user.whoopRefreshToken),
-    revoke: (user) => revokeAccess(user),
+    revoke: (gone) => revokeAccess(gone),
+  },
+  'google-fit': { // these tokens are only the Google Fit grant, not the FitApp sign-in
+    legacy: true,
+    data: ['accessToken', 'refreshToken'],
+    other: ['tokenExpiry'],
+    connected: () => false,
+    revoke: async (gone, user) => {
+      if (user.googleHealthRefreshToken || user.googleHealthAccessToken) return;
+      await revokeToken(gone.refreshToken || gone.accessToken);
+    },
+  },
+  fitbit: {
+    legacy: true,
+    data: ['fitbitAccessToken', 'fitbitRefreshToken', 'fitbitUserId'],
+    other: ['fitbitTokenExpiry'],
+    connected: () => false,
+    revoke: async () => {}, // the service is gone, and its tokens with it
   },
 };
 const isDeletableSource = (source) => Object.hasOwn(SOURCES, source);
@@ -156,11 +183,20 @@ async function freezeDue(googleId, now) {
 
 const hasConnectionData = (user, source) => SOURCES[source].data.some((f) => user[f] !== undefined && user[f] !== null);
 
+// Old browser uploads of Google Fit data don't name it: days got the generic label 'sync',
+// and a weight that may have been typed on another day is 'unknown'. 'manual' says nothing
+// about the steps. A weight stays 'unknown' without the label after a deletion that kept it.
+const mayBeGoogleFit = (row) => {
+  const { stepsSource, weightSource } = dayOrigins(row);
+  return weightSource === 'unknown' || (stepsSource === 'unknown' && row.source === 'sync');
+};
+
 async function sourcesWithData(user) {
   // Encrypted tokens this server can't read any more are data too, so look at what is stored.
   const stored = await User.findById(user._id).lean();
   const rows = await FitnessHistory.find({ userId: user.googleId }).lean();
   const origins = new Set(rows.flatMap((row) => Object.values(dayOrigins(row))));
+  if (rows.some(mayBeGoogleFit)) origins.add('google-fit');
   return Object.keys(SOURCES).filter((source) => origins.has(source) || hasConnectionData(stored, source));
 }
 
@@ -276,7 +312,8 @@ async function deleteInTransaction(googleId, source, { unknownWeights, now }, se
   }
   if ($set.dataSource === 'google-health' && source !== 'google-health') $set.oauthType = 'google';
   if (source === 'google-health' && $set.dataSource !== source) $unset.oauthType = '';
-  await User.updateOne({ googleId }, { $set, $unset }, { session });
+  const $addToSet = SOURCES[source].legacy ? { deletedLegacySources: source } : {};
+  await User.updateOne({ googleId }, { $set, $unset, $addToSet }, { session });
 
   return {
     user,
@@ -297,7 +334,7 @@ async function endConnection(user, source) {
   let timer;
   const timeout = new Promise((resolve) => { timer = setTimeout(resolve, REVOKE_TIMEOUT_MS); });
   try {
-    await Promise.race([SOURCES[source].revoke(standIn), timeout]);
+    await Promise.race([SOURCES[source].revoke(standIn, user), timeout]);
   } catch (err) {
     console.warn(`⚠️ Could not end the ${source} connection of ${user.googleId} at the source: ${err.message}`);
   } finally {
@@ -308,12 +345,17 @@ async function endConnection(user, source) {
 // All or nothing, so a deletion that fails can simply be tried again.
 async function deleteSourceData(googleId, source, { unknownWeights = false, now = new Date() } = {}) {
   await freezeDue(googleId, now);
-  let done;
-  await mongoose.connection.transaction(async (session) => {
-    done = await deleteInTransaction(googleId, source, { unknownWeights, now }, session);
-  });
-  await endConnection(done.user, source);
-  return done.result;
+  let deletion;
+  const done = await takeTurn(googleId);
+  try {
+    await mongoose.connection.transaction(async (session) => {
+      deletion = await deleteInTransaction(googleId, source, { unknownWeights, now }, session);
+    });
+  } finally {
+    done();
+  }
+  await endConnection(deletion.user, source);
+  return deletion.result;
 }
 
 module.exports = { isDeletableSource, sourcesWithData, previewDeletion, deleteSourceData, DeletionBlocked };

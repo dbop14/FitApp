@@ -33,6 +33,9 @@ const UserSchema = new mongoose.Schema({
   fitbitRefreshToken: connectionToken,
   fitbitTokenExpiry: Number,
   fitbitUserId: String,
+  // 'google-fit' or 'fitbit' once the User deleted that source's data. Leftover code for it
+  // may store nothing after that (services/health/legacyStorage.js).
+  deletedLegacySources: { type: [String], default: undefined },
 
   // Google Health API (additive). oauthType says which health integration the user
   // is on: unset/'fitbit' = legacy Fitbit or Google Fit, 'google' = Google Health.

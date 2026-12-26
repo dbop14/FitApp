@@ -11,6 +11,7 @@ const { ensureValidGoogleTokens } = require('../utils/googleAuth');
 const { fetchFitbitData, syncFitbitHistory } = require('../services/fitbitService');
 const { kgToLbs } = require('../utils/weightConversion');
 const { hasTypedWeight, TYPED_WEIGHT, syncedDay, uploadedWeightSource } = require('../services/health/dayOrigins');
+const { startStoring, hasDeleted, refuseDeleted } = require('../services/health/legacyStorage');
 
 // Everything here is the signed-in user's own data. Only the bot may act for someone else.
 const notYours = (res) => res.status(403).json({ error: 'Not allowed for this user' });
@@ -43,15 +44,18 @@ router.post('/userdata', async (req, res) => {
   if (!googleId) {
     return res.status(400).json({ error: 'Missing googleId' });
   }
-  // Server-synced sources are the authority for steps; ignore browser-pushed Google Fit data.
-  if (steps !== undefined) {
-    const owner = await User.findOne({ googleId }).select('dataSource oauthType').lean();
-    if (owner && ['google-health', 'whoop', 'none', 'fitbit'].includes(owner.dataSource)) {
-      return res.status(409).json({ error: `Steps for this user come from ${owner.dataSource}`, ignored: true });
-    }
-  }
-  
+
+  let done;
   try {
+    done = await startStoring(googleId, 'google-fit'); // the browser reads Google Fit
+    // Server-synced sources are the authority for steps; ignore browser-pushed Google Fit data.
+    if (steps !== undefined) {
+      const owner = await User.findOne({ googleId }).select('dataSource oauthType').lean();
+      if (owner && ['google-health', 'whoop', 'none', 'fitbit'].includes(owner.dataSource)) {
+        return res.status(409).json({ error: `Steps for this user come from ${owner.dataSource}`, ignored: true });
+      }
+    }
+
     // Check if user already exists to preserve custom profile picture
     const existingUser = await User.findOne({ googleId });
     
@@ -353,8 +357,11 @@ router.post('/userdata', async (req, res) => {
     
     res.json({ user, pointsUpdates });
   } catch (err) {
+    if (err.code === 'source_deleted') return refuseDeleted(res);
     console.error('Points logic error:', err);
     res.status(500).json({ error: 'Failed to upsert user data or calculate points', details: err.message });
+  } finally {
+    done?.();
   }
 });
 
@@ -364,6 +371,7 @@ router.get('/userdata', async (req, res) => {
   const { googleId } = req.query;
   if (!googleId) return res.status(400).json({ error: 'Missing googleId' });
   let user = null; // Declare outside try block so it's available in catch
+  let done; // set while storing what a Legacy Source reported
   try {
     user = await User.findOne({ googleId });
     if (!user) {
@@ -451,6 +459,7 @@ router.get('/userdata', async (req, res) => {
         
         const fitbitData = await fetchFitbitData(user, start, now);
         console.log(`📊 [DEBUG] Fitbit userdata fitbitData.weight=${fitbitData?.weight} (type: ${typeof fitbitData?.weight})`);
+        done = await startStoring(googleId, 'fitbit');
         // A weight typed today wins over Fitbit's
         const today = FitnessHistory.normalizeDate(new Date());
         const storedToday = await FitnessHistory.findOne({ userId: googleId, date: today }).lean();
@@ -483,6 +492,7 @@ router.get('/userdata', async (req, res) => {
           }),
           { upsert: true }
         );
+        done(); // the next sync takes its own turn
         
         // Sync historical data - sync last 30 days to populate history properly
         // This ensures StepsHistory has data to display
@@ -497,6 +507,8 @@ router.get('/userdata', async (req, res) => {
           console.error('⚠️ Error syncing Fitbit history:', historyError);
           // Don't fail the request if history sync fails
         }
+        const current = await User.findOne({ googleId });
+        if (hasDeleted(current, 'fitbit')) user = current; // deleted during the history sync
         
         // Broadcast update if data changed
         const didStepsChange = user.steps !== previousSteps;
@@ -520,6 +532,7 @@ router.get('/userdata', async (req, res) => {
         return res.json(responseData);
       } catch (fitbitError) {
         console.error('❌ Failed to fetch Fitbit data:', fitbitError.message);
+        user = (await User.findOne({ googleId })) || user; // its data may have been deleted meanwhile
         
         // Check if this is a rate limit error (429)
         const isRateLimit = fitbitError.message && (
@@ -587,6 +600,7 @@ router.get('/userdata', async (req, res) => {
       }
     } catch (tokenError) {
       console.error('❌ Token validation/refresh failed:', tokenError.message);
+      user = (await User.findOne({ googleId })) || user; // its data may have been deleted meanwhile
       // If token refresh fails, return stored data instead of error
       return res.json({ 
         steps: user.steps || 0, 
@@ -634,6 +648,7 @@ router.get('/userdata', async (req, res) => {
     if (!response.ok) {
       const errorText = await response.text();
       console.error(`❌ Google Fit API error: ${response.status} - ${errorText}`);
+      user = (await User.findOne({ googleId })) || user; // its data may have been deleted meanwhile
       // Return stored data instead of overwriting with 0
       return res.json({ 
         steps: user.steps || 0, 
@@ -647,6 +662,8 @@ router.get('/userdata', async (req, res) => {
     }
     
     const data = await response.json();
+
+    done = await startStoring(googleId, 'google-fit');
 
     // Store historical data for each day in the response
     let todaySteps = 0;
@@ -913,11 +930,11 @@ router.get('/userdata', async (req, res) => {
     console.error('Failed to fetch Google Fit data:', err.message);
     // If Google Fit fetch fails, return stored data instead of error
     // This ensures the frontend always gets data even if sync fails
-    // Try to fetch user again if not already available
+    // Fetch user again: its data may have been deleted meanwhile
     let userForError = user;
-    if (!userForError && googleId) {
+    if (googleId) {
       try {
-        userForError = await User.findOne({ googleId });
+        userForError = (await User.findOne({ googleId })) || user;
       } catch (dbErr) {
         console.error('Failed to fetch user in error handler:', dbErr.message);
       }
@@ -936,6 +953,8 @@ router.get('/userdata', async (req, res) => {
       console.error('User not found, cannot return stored data');
       res.status(500).json({ error: 'Failed to fetch user data', details: err.message });
     }
+  } finally {
+    done?.();
   }
 });
 
@@ -1097,6 +1116,7 @@ router.get('/datasource', async (req, res) => {
     res.json({
       dataSource: user.dataSource || 'google-fit',
       googleFitConnected: !!user.accessToken,
+      googleFitDeleted: hasDeleted(user, 'google-fit'), // nothing syncs from it any more
       fitbitConnected: !!user.fitbitAccessToken,
       googleHealthEnabled: isGoogleHealthEnabled(),
       googleHealthConnected: !!user.googleHealthRefreshToken,
