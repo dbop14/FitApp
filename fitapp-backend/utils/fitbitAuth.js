@@ -50,8 +50,8 @@ async function ensureValidFitbitTokens(user) {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        console.error('❌ Fitbit token refresh failed:', response.status, errorText);
+        // Not the body: Fitbit's error messages can repeat the token.
+        console.error('❌ Fitbit token refresh failed:', response.status);
         throw new Error(`Fitbit token refresh failed: ${response.status}`);
       }
 
@@ -79,7 +79,7 @@ async function ensureValidFitbitTokens(user) {
       
       return { accessToken: tokenData.access_token, refreshed: true };
     } catch (refreshError) {
-      console.error('❌ Failed to refresh Fitbit token:', refreshError);
+      console.error('❌ Failed to refresh Fitbit token:', refreshError.message);
       if (refreshError.message.includes('invalid_grant') || refreshError.message.includes('401')) {
         throw new Error('Fitbit refresh token invalid. User needs to re-authenticate with Fitbit.');
       }

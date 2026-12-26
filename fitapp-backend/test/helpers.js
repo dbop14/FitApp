@@ -2,6 +2,8 @@
 process.env.JWT_SECRET = 'test-secret-not-a-placeholder';
 process.env.ADMIN_GOOGLE_IDS = 'admin-google-id';
 process.env.BOT_PASSWORD = 'bot-secret-for-tests';
+// Made up: encrypts the tokens of test Users (see utils/tokenEncryption.js).
+process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 'test key').toString('base64');
 // Read once when routes/auth.js loads. Without them /api/auth/google answers 500.
 process.env.GOOGLE_CLIENT_ID = 'test-client';
 process.env.GOOGLE_CLIENT_SECRET = 'test-secret';

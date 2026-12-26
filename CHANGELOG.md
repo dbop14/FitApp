@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - UI overhaul
 
 ### Security
+- Access and refresh tokens of every Data Source and Legacy Source are encrypted in the database. The
+  backend needs a `TOKEN_ENCRYPTION_KEY` to start: see `production/README.md`. After deploying, back up
+  MongoDB and run `node scripts/encryptTokens.js --apply` in the backend container once, to encrypt
+  existing tokens.
+- Saving steps no longer sends the User's stored tokens back in the response, and failed Google and
+  Fitbit calls no longer write tokens to the logs.
 - Other Participants, the Challenge Admin included, see only a Weight-loss Percentage. The server works it
   out, saves it with the Official Result, and sends actual weights only to the User they belong to.
   `fitapp-backend/scripts/backfillWeightLossPercentage.js` fills in results that are already official.

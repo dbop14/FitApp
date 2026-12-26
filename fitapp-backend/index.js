@@ -2,6 +2,13 @@ const { redactEmail } = require('./utils/redact');
 // Set timezone to New York to ensure consistent date boundaries
 process.env.TZ = 'America/New_York';
 
+// Connection tokens can't be stored or read without the key, so don't start at all.
+const { tokenKeyProblem, isEncrypted } = require('./utils/tokenEncryption');
+if (require.main === module && tokenKeyProblem()) {
+  console.error(`❌ Refusing to start: ${tokenKeyProblem()}`);
+  process.exit(1);
+}
+
 const fs = require('fs');
 const path = require('path');
 const express = require('express')
@@ -582,7 +589,7 @@ app.get('/api/auth/refresh-google-fit-token/:googleId', authenticateJWT, require
           refreshed: tokenResult.refreshed
         });
       } catch (refreshError) {
-        console.error('❌ Failed to refresh token with refresh token:', refreshError);
+        console.error('❌ Failed to refresh token with refresh token:', refreshError.message);
         // If refresh fails, check if current token is still valid
         if (tokenStillValid) {
           console.log('⚠️ Refresh failed but current token still valid, returning it');
@@ -623,7 +630,7 @@ app.get('/api/auth/refresh-google-fit-token/:googleId', authenticateJWT, require
       }
     }
   } catch (error) {
-    console.error('❌ Failed to refresh Google Fit token:', error);
+    console.error('❌ Failed to refresh Google Fit token:', error.message);
     return res.status(500).json({ error: error.message || 'Failed to refresh token' });
   }
 });
@@ -663,7 +670,7 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
       oauth2Client = tokenResult.oauth2Client;
       console.log(`🔑 OAuth2 client configured for user: ${redactEmail(user.email)}${tokenResult.refreshed ? ' (token refreshed proactively)' : ''}`);
     } catch (tokenError) {
-      console.error('❌ Token validation/refresh failed:', tokenError);
+      console.error('❌ Token validation/refresh failed:', tokenError.message);
       if (tokenError.message.includes('re-authenticate') || tokenError.message.includes('Refresh token invalid')) {
         return res.status(401).json({ 
           error: 'Authentication required', 
@@ -1782,7 +1789,7 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
 
     res.json({ steps, weight, lastSync: user.lastSync });
   } catch (err) {
-    console.error('❌ Google Fit sync error:', err);
+    console.error('❌ Google Fit sync error:', err.message);
     res.status(500).json({ error: 'Failed to fetch Google Fit data', details: err.message });
   }
 });
@@ -2200,6 +2207,12 @@ app.post('/api/save-user', authenticateJWT, async (req, res) => {
     return res.status(403).json({ error: 'Not allowed for this user' });
   }
   const { googleId, name, picture, accessToken, refreshToken, tokenExpiry, steps, date } = req.body;
+  // An encrypted value here can only be a copy from the database. Storing it would let the
+  // sender read the token through refresh-google-fit-token.
+  const isToken = (t) => typeof t === 'string' && /^[\x21-\x7e]*$/.test(t) && !isEncrypted(t);
+  if ([accessToken, refreshToken].some((t) => t !== undefined && t !== null && !isToken(t))) {
+    return res.status(400).json({ error: 'Invalid token' });
+  }
   let { weight } = req.body;
   // The stored email comes only from Google sign-in: it decides challenge membership.
   const { email } = req.user;
@@ -2430,7 +2443,7 @@ app.post('/api/save-user', authenticateJWT, async (req, res) => {
       pointsUpdates 
     });
   } catch (err) {
-    console.error('Failed to save user:', err);
+    console.error('Failed to save user:', err.message);
     res.status(500).json({ error: 'Failed to save user', details: err.message });
   }
 });

@@ -226,7 +226,7 @@ async function syncGoogleFitHistoryForUser(user, daysBack = 30) {
 
     console.log(`✅ Finished Google Fit history sync for ${redactEmail(user.email)}`);
   } catch (error) {
-    console.error(`❌ Error syncing Google Fit history for ${redactEmail(user.email)}:`, error);
+    console.error(`❌ Error syncing Google Fit history for ${redactEmail(user.email)}:`, error.message);
   }
 }
 
@@ -331,7 +331,7 @@ async function syncFitbitHistoryForUser(user, daysBack = 30) {
 
     console.log(`✅ Finished Fitbit history sync for ${redactEmail(user.email)}`);
   } catch (error) {
-    console.error(`❌ Error syncing Fitbit history for ${redactEmail(user.email)}:`, error);
+    console.error(`❌ Error syncing Fitbit history for ${redactEmail(user.email)}:`, error.message);
   }
 }
 

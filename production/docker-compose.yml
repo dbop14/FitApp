@@ -116,6 +116,7 @@ services:
     environment:
       - NODE_ENV=production
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in .env}
+      - TOKEN_ENCRYPTION_KEY=${TOKEN_ENCRYPTION_KEY:?Set TOKEN_ENCRYPTION_KEY in .env (see README.md)}
       - FRONTEND_URL=${FRONTEND_URL:-https://fitapp.herringm.com}
       - ADMIN_GOOGLE_IDS=${ADMIN_GOOGLE_IDS:-}
       - GOOGLE_HEALTH_ENABLED=${GOOGLE_HEALTH_ENABLED:-false}

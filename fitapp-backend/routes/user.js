@@ -518,7 +518,7 @@ router.get('/userdata', async (req, res) => {
         };
         return res.json(responseData);
       } catch (fitbitError) {
-        console.error('❌ Failed to fetch Fitbit data:', fitbitError);
+        console.error('❌ Failed to fetch Fitbit data:', fitbitError.message);
         
         // Check if this is a rate limit error (429)
         const isRateLimit = fitbitError.message && (
@@ -585,7 +585,7 @@ router.get('/userdata', async (req, res) => {
         console.log(`🔑 Token refreshed proactively for ${redactEmail(user.email)}`);
       }
     } catch (tokenError) {
-      console.error('❌ Token validation/refresh failed:', tokenError);
+      console.error('❌ Token validation/refresh failed:', tokenError.message);
       // If token refresh fails, return stored data instead of error
       return res.json({ 
         steps: user.steps || 0, 
@@ -909,7 +909,7 @@ router.get('/userdata', async (req, res) => {
     };
     res.json(responseData);
   } catch (err) {
-    console.error('Failed to fetch Google Fit data:', err);
+    console.error('Failed to fetch Google Fit data:', err.message);
     // If Google Fit fetch fails, return stored data instead of error
     // This ensures the frontend always gets data even if sync fails
     // Try to fetch user again if not already available
