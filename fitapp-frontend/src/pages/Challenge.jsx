@@ -574,18 +574,12 @@ const Challenge = () => {
     }
   }
 
-  // Calculate weight loss percentage for the current user
+  // The current user's Weight-loss Percentage, or null while there is none
   const getWeightLossPercentage = (challengeId) => {
     const participants = challengeParticipants[challengeId] || []
     const currentUserParticipant = participants.find(p => p.userId === user?.sub)
     
-    if (!currentUserParticipant || !currentUserParticipant.startingWeight || !currentUserParticipant.lastWeight) {
-      return 0
-    }
-    
-    const weightLost = currentUserParticipant.startingWeight - currentUserParticipant.lastWeight
-    const percentage = (weightLost / currentUserParticipant.startingWeight) * 100
-    return Math.max(0, Math.round(percentage))
+    return currentUserParticipant?.weightLossPercentage ?? null
   }
 
   const authBlocked = !jwtToken || isJWTTokenExpired()
@@ -759,7 +753,7 @@ const Challenge = () => {
                           <Icon name="trending-down" className="h-4 w-4 text-accent-ink" />
                           <div>
                             <p className="text-[11px] text-ink-muted">Your weight loss</p>
-                            <p className="text-sm font-bold text-ink">{weightLossPercentage > 0 ? `-${weightLossPercentage}%` : '0%'}</p>
+                            <p className="text-sm font-bold text-ink">{weightLossPercentage === null ? '–' : weightLossPercentage > 0 ? `-${weightLossPercentage.toFixed(1)}%` : '0%'}</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2">

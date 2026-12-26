@@ -109,7 +109,7 @@ const PrivacyPolicy = () => {
           <p>When you join a challenge, the following information is visible to other participants in that challenge:</p>
           <ul className="list-disc pl-6 space-y-2">
             <li>Your name and profile picture</li>
-            <li>Your step count and weight (as part of the challenge)</li>
+            <li>Your step count and the percentage of weight you have lost, never your actual weight</li>
             <li>Your progress, points, and ranking on the challenge leaderboard</li>
             <li>Messages you send in the challenge chat room</li>
           </ul>

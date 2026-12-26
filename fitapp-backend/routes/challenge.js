@@ -20,6 +20,7 @@ const deleteChallenge = require('../services/deleteChallenge');
 const { sourceToLock } = require('../services/health/sourceLock');
 const { savePhoto } = require('../middleware/upload');
 const { limitCodeGuesses } = require('../middleware/codeGuessLimit');
+const { leaderboardFor } = require('./leaderboard');
 
 // Matrix client for creating rooms - will be authenticated on first use
 let matrixClient = null;
@@ -384,13 +385,16 @@ router.get('/:challengeId/participant/:userId', requireParticipant, async (req, 
   try {
     const { challengeId, userId } = req.params;
     
+    // Points and percentage are the leaderboard's, so they come from the same weights.
+    const row = (await leaderboardFor(req.user, req.challenge)).find((r) => r.userId === userId);
+
     // Find the participant record
     const participant = await ChallengeParticipant.findOne({ 
       challengeId: challengeId, 
       userId: userId 
     });
     
-    if (!participant) {
+    if (!participant || !row) {
       return res.status(404).json({ error: 'Participant not found in this challenge' });
     }
     
@@ -447,11 +451,15 @@ router.get('/:challengeId/participant/:userId', requireParticipant, async (req, 
         _id: participant._id,
         challengeId: participant.challengeId,
         userId: participant.userId,
-        startingWeight: participant.startingWeight,
-        lastWeight: lastWeight, // Use startingWeight if lastWeight is null
-        points: participant.points,
+        // Actual weights go only to the User they belong to (docs/adr/0004).
+        ...(userId === req.user.googleId && {
+          startingWeight: participant.startingWeight,
+          lastWeight: lastWeight, // Use startingWeight if lastWeight is null
+        }),
+        points: row.points,
         stepGoalPoints: participant.stepGoalPoints || 0,
-        weightLossPoints: participant.weightLossPoints || 0,
+        weightLossPoints: row.weightLossPoints,
+        weightLossPercentage: row.weightLossPercentage,
         stepGoalDaysAchieved: participant.stepGoalDaysAchieved || 0,
         lastStepDate: participant.lastStepDate,
         lastStepCount: participant.lastStepCount
