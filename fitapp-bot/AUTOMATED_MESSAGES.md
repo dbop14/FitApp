@@ -4,7 +4,7 @@
 |---|---|---|---|
 | Weigh-in reminder | 8:00 | Today is the Weigh-in Day of an Active Challenge. "First weigh-in" wording on the first one | `weighInReminderCard` |
 | Start reminder | 8:00 | The Challenge starts tomorrow. Gives the date of the first Weigh-in Day | `startReminderCard` |
-| Weight-loss card | 9:00 | The Participant recorded a Weigh-in yesterday that is below their Starting Weight. Not after the last day | `weightLossCard` |
+| Weight-loss card | 9:00 | The Participant recorded a Weigh-in yesterday that is at least 0.1% below their Starting Weight. Says the percentage lost, never a weight or pounds. Not after the last day | `weightLossCard` |
 | Winner | 10:00 | The backend reports an Official Result with a top score above 0. Tied Winners share one card | `winnerCard` |
 | Daily step update | 12:00, 18:00, 21:00, after a sync | The Challenge is active and has Participants | `text` |
 | Step goal card (Classic) | When points are saved, and every 10 minutes | A step point was earned for today | `stepGoalCard` |
