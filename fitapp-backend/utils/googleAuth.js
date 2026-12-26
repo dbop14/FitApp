@@ -1,6 +1,6 @@
 const { redactEmail } = require('./redact');
 const { google } = require('googleapis');
-const { startStoring } = require('../services/health/legacyStorage');
+const { storing } = require('../services/health/legacyStorage');
 
 /**
  * Helper function to ensure Google OAuth tokens are valid and refresh proactively
@@ -60,12 +60,10 @@ async function ensureValidGoogleTokens(user) {
       if (credentials.refresh_token) {
         user.refreshToken = credentials.refresh_token;
       }
-      const done = await startStoring(user.googleId, 'google-fit');
-      try {
+      await storing(async (startStoring) => {
+        await startStoring(user.googleId, 'google-fit');
         await user.save();
-      } finally {
-        done();
-      }
+      });
       
       // Update OAuth2 client with new credentials
       oauth2Client.setCredentials({

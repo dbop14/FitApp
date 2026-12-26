@@ -6,7 +6,7 @@ process.env.TZ = 'America/New_York';
 
 const FitnessHistory = require('../models/FitnessHistory');
 const { syncedDay } = require('../services/health/dayOrigins');
-const { startStoring } = require('../services/health/legacyStorage');
+const { storing } = require('../services/health/legacyStorage');
 const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
 const User = require('../models/User');
@@ -26,12 +26,10 @@ function normalizeDate(date) {
  * current API response as source of truth (no High Water Mark here).
  */
 async function smartUpsertFitnessHistory(userId, date, steps, weight, source) {
-    const done = await startStoring(userId, source);
-    try {
+    await storing(async (startStoring) => {
+        await startStoring(userId, source);
         await upsertFitnessHistory(userId, date, steps, weight, source);
-    } finally {
-        done();
-    }
+    });
 }
 
 async function upsertFitnessHistory(userId, date, steps, weight, source) {
