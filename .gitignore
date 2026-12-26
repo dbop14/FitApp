@@ -68,3 +68,4 @@ coverage/
 
 # Synology NAS metadata
 @eaDir/
+openapi-1.44.json
