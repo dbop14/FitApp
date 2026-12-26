@@ -48,11 +48,10 @@ async function fetchFitbitSteps(accessToken, userId, date) {
       }
       // Handle rate limiting (429) gracefully
       if (response.status === 429) {
-        const errorText = await response.text();
-        throw new Error(`Fitbit API rate limited (429): ${errorText}`);
+        throw new Error('Fitbit API rate limited (429)');
       }
-      const errorText = await response.text();
-      throw new Error(`Fitbit API error: ${response.status} - ${errorText}`);
+      // Not the body: Fitbit's error messages can repeat the token.
+      throw new Error(`Fitbit API error: ${response.status}`);
     }
 
     const data = await response.json();
@@ -102,11 +101,10 @@ async function fetchFitbitWeight(accessToken, userId, date) {
       }
       // Handle rate limiting (429) gracefully
       if (response.status === 429) {
-        const errorText = await response.text();
-        throw new Error(`Fitbit API rate limited (429): ${errorText}`);
+        throw new Error('Fitbit API rate limited (429)');
       }
-      const errorText = await response.text();
-      throw new Error(`Fitbit API error: ${response.status} - ${errorText}`);
+      // Not the body: Fitbit's error messages can repeat the token.
+      throw new Error(`Fitbit API error: ${response.status}`);
     }
 
     const data = await response.json();

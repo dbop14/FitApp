@@ -21,6 +21,7 @@
    - `GOOGLE_CLIENT_ID` - Production Google OAuth client ID
    - `GOOGLE_CLIENT_SECRET` - Production Google OAuth secret
    - `GOOGLE_REDIRECT_URI` - Production callback URL (https://fitapp.herringm.com/api/auth/google/callback)
+   - `TOKEN_ENCRYPTION_KEY` - Encrypts stored connection tokens (see [README.md](README.md#token-encryption-key))
    - `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` - Push notification keys
    - `VITE_API_URL` - Production API URL (https://fitappbackend.herringm.com)
 

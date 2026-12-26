@@ -81,6 +81,8 @@ docker-compose restart frontend
 
 See `.env.example` for all required environment variables. Copy it to `.env` and fill in your values.
 
+`TOKEN_ENCRYPTION_KEY` encrypts the stored tokens of connected Data Sources, and the backend won't start without it. Create one with `openssl rand -base64 32`; don't reuse production's. Keep it away from the database and its backups. If you lose it, connected Users have to reconnect, but no health data is lost. To encrypt tokens already in the dev database, run `docker exec fitapp-dev-backend node scripts/encryptTokens.js --apply`. More in [production/README.md](../production/README.md#token-encryption-key).
+
 ## Workflow
 
 1. Make changes to code in `../fitapp-backend`, `../fitapp-frontend`, or `../fitapp-bot`

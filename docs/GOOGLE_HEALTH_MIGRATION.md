@@ -27,7 +27,7 @@ googleHealthConnectedAt: Date,
 - `oauthType: 'google'` → Google Health path, regardless of the device brand.
 - Set to `google` only after a successful Google Health consent **and** a successful test read. Then revoke the legacy tokens and clear them.
 
-Google Health tokens are stored separately from the sign-in tokens (`accessToken`/`refreshToken`). Sign-in keeps its own minimal scopes, so a user can sign in without granting health access, and revoking one does not break the other.
+Google Health tokens are stored separately from the sign-in tokens (`accessToken`/`refreshToken`). Sign-in keeps its own minimal scopes, so a user can sign in without granting health access, and revoking one does not break the other. All of them are encrypted in the database: `models/User.js` gives token fields the type `connectionToken`.
 
 ### Health-service abstraction
 

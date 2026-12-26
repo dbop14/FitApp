@@ -175,7 +175,8 @@ router.get('/auth/google/callback', async (req, res) => {
     console.log(`🔄 Redirecting to frontend: ${frontendUrl}/auth/callback`);
     res.redirect(redirectUrl);
   } catch (err) {
-    console.error('❌ OAuth callback error:', err);
+    // Only the message: the error object holds the request, tokens and client secret included.
+    console.error('❌ OAuth callback error:', err.message);
     const errorMessage = err.message || 'OAuth failed';
     // Use the same frontendUrl detected earlier
     res.redirect(`${frontendUrl}/auth/callback?error=${encodeURIComponent(errorMessage)}`);
@@ -279,8 +280,7 @@ router.get('/auth/fitbit/callback', async (req, res) => {
     });
     
     if (!tokenResponse.ok) {
-      const errorText = await tokenResponse.text();
-      console.error('❌ Fitbit token exchange failed:', tokenResponse.status, errorText);
+      console.error('❌ Fitbit token exchange failed:', tokenResponse.status);
       throw new Error(`Fitbit token exchange failed: ${tokenResponse.status}`);
     }
     
@@ -325,7 +325,7 @@ router.get('/auth/fitbit/callback', async (req, res) => {
     // Redirect back to data source settings page
     res.redirect(`${frontendUrl}/data-source-settings?success=fitbit_connected`);
   } catch (err) {
-    console.error('❌ Fitbit OAuth callback error:', err);
+    console.error('❌ Fitbit OAuth callback error:', err.message);
     const errorMessage = err.message || 'Fitbit OAuth failed';
     res.redirect(`${frontendUrl}/data-source-settings?error=${encodeURIComponent(errorMessage)}`);
   }

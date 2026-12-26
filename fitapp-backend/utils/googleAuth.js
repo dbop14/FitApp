@@ -73,7 +73,8 @@ async function ensureValidGoogleTokens(user) {
       
       return { oauth2Client, refreshed: true };
     } catch (refreshError) {
-      console.error('❌ Failed to refresh token:', refreshError);
+      // Only the message: the error object holds the request, tokens and client secret included.
+      console.error('❌ Failed to refresh token:', refreshError.message);
       if (refreshError.message.includes('No refresh token is set') || refreshError.message.includes('invalid_grant')) {
         throw new Error('Refresh token invalid. User needs to re-authenticate with Google.');
       }
