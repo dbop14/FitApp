@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bot: goal bonus cards no longer repeat in the evening when the bot runs in UTC
 
 ### Changed
+- Each day records where its steps and activity came from separately from where its weight came from.
+  Typing in a weight no longer hides the Data Source of the day's steps, and Google Fit and Fitbit no
+  longer replace a typed weight. After deploying, back up MongoDB and run
+  `node scripts/recordDayOrigins.js --apply` in the backend container once, to record it on existing days.
+- Points v2: a day with steps and a typed weight now becomes a Finalized Day like any other
 - Creating a challenge no longer asks for a start and end time, which had no effect: a challenge runs
   for whole days
 - Bot: the start reminder gives the date of the first Weigh-in Day instead of asking for a Starting Weight

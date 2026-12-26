@@ -165,12 +165,12 @@ test('sync writes steps, weight, effort and strength per day; keeps manual weigh
   assert.equal(rows['2026-11-07'].weight, 196, 'weight still lands on a finalized day');
   assert.equal(rows['2026-11-08'].steps, 4321);
   assert.equal(rows['2026-11-08'].weight, 194, 'manual weigh-in wins');
-  assert.equal(rows['2026-11-08'].source, 'manual');
+  assert.equal(rows['2026-11-08'].stepsSource, 'google-health');
   assert.equal(rows['2026-11-08'].strengthSessions, 1);
   assert.equal(rows['2026-11-08'].effortPoints, 12);
   assert.equal(rows['2026-11-09'].steps, null, 'no step data yet is stored as null, not 0');
   assert.equal(rows['2026-11-09'].effortPoints, 10);
-  assert.equal(rows['2026-11-09'].source, 'google-health');
+  assert.equal(rows['2026-11-09'].stepsSource, 'google-health');
   assert.ok(calls.every((c) => c.auth === 'Bearer gh-access'));
 });
 
@@ -268,15 +268,15 @@ test('exercise is filtered on civil start time; heart rate is read only for sess
   assert.equal(hrCalls.length, 1, 'only the recorded-shape walk lacks zone data');
 });
 
-test('a day the new source has no steps for keeps its old steps and label', async () => {
+test('a day the new source has no steps for keeps its old steps and origin', async () => {
   mockGoogle();
   const user = await connectedUser();
   const ymd = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
-  await FitnessHistory.create({ userId: 'gh-user', date: ymd('2026-11-09'), steps: 7000, source: 'google-fit' });
+  await FitnessHistory.create({ userId: 'gh-user', date: ymd('2026-11-09'), steps: 7000, stepsSource: 'google-fit' });
   await health.syncHealthHistory(user, { days: 1, now: new Date('2026-11-09T20:00:00Z') });
   const row = await FitnessHistory.findOne({ userId: 'gh-user', date: ymd('2026-11-09') }).lean();
   assert.equal(row.steps, 7000);
-  assert.equal(row.source, 'google-fit');
+  assert.equal(row.stepsSource, 'google-fit');
 });
 
 test('PUT /api/user/max-heart-rate sets, validates and clears the signed-in user\'s value', async () => {

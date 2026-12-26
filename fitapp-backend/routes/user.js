@@ -10,6 +10,7 @@ const { broadcastUserUpdate } = require('./realtime');
 const { ensureValidGoogleTokens } = require('../utils/googleAuth');
 const { fetchFitbitData, syncFitbitHistory } = require('../services/fitbitService');
 const { kgToLbs } = require('../utils/weightConversion');
+const { hasTypedWeight, TYPED_WEIGHT, syncedDay, uploadedWeightSource } = require('../services/health/dayOrigins');
 
 // Everything here is the signed-in user's own data. Only the bot may act for someone else.
 const notYours = (res) => res.status(403).json({ error: 'Not allowed for this user' });
@@ -37,7 +38,8 @@ router.post('/userdata', async (req, res) => {
   if (!req.user.isBot && (!req.body || req.body.googleId !== req.user.googleId)) {
     return res.status(403).json({ error: 'Not allowed for this user' });
   }
-  const { googleId, name, email, picture, steps, weight, challengeIds, date } = req.body;
+  const { googleId, name, email, picture, steps, challengeIds, date } = req.body;
+  let { weight } = req.body;
   if (!googleId) {
     return res.status(400).json({ error: 'Missing googleId' });
   }
@@ -60,6 +62,9 @@ router.post('/userdata', async (req, res) => {
     // Check if this is today's data or historical data
     const today = FitnessHistory.normalizeDate(new Date());
     const isToday = targetDate.getTime() === today.getTime();
+    const existing = await FitnessHistory.findOne({ userId: googleId, date: targetDate }).lean();
+    // A weight typed for this day wins over the uploaded one
+    if (hasTypedWeight(existing)) weight = isToday ? existing.weight : undefined;
     
     // Only update user's current steps/weight if this is today's data
     // Historical data should only update FitnessHistory, not the user's current state
@@ -107,7 +112,6 @@ router.post('/userdata', async (req, res) => {
     let stepsToSave = steps || 0;
     let weightToSave = weight ?? null;
     if (!isToday) {
-      const existing = await FitnessHistory.findOne({ userId: googleId, date: targetDate });
       if (existing) {
         if (existing.steps > stepsToSave) {
           stepsToSave = existing.steps;
@@ -122,19 +126,16 @@ router.post('/userdata', async (req, res) => {
       }
     }
     
+    // The browser reads Google Fit. Steps kept from before keep their origin.
+    const keepsSteps = !isToday && existing && stepsToSave === existing.steps;
     await FitnessHistory.findOneAndUpdate(
       { userId: googleId, date: targetDate },
-      {
-        $set: {
-          steps: stepsToSave,
-          weight: weightToSave,
-          source: 'sync',
-          updatedAt: new Date()
-        },
-        $setOnInsert: {
-          createdAt: new Date()
-        }
-      },
+      syncedDay(existing, {
+        steps: steps === undefined || keepsSteps ? undefined : stepsToSave,
+        stepsSource: 'google-fit',
+        weight: weightToSave,
+        weightSource: weightToSave > 0 ? await uploadedWeightSource(googleId, targetDate, existing, weightToSave, existingUser?.weight) : undefined
+      }),
       { upsert: true }
     );
     console.log(`✅ Stored fitness history for ${redactEmail(email)} on ${dateStr}: steps=${stepsToSave}, weight=${weightToSave ?? 'null'}`);
@@ -449,6 +450,10 @@ router.get('/userdata', async (req, res) => {
         
         const fitbitData = await fetchFitbitData(user, start, now);
         console.log(`📊 [DEBUG] Fitbit userdata fitbitData.weight=${fitbitData?.weight} (type: ${typeof fitbitData?.weight})`);
+        // A weight typed today wins over Fitbit's
+        const today = FitnessHistory.normalizeDate(new Date());
+        const storedToday = await FitnessHistory.findOne({ userId: googleId, date: today }).lean();
+        if (hasTypedWeight(storedToday)) fitbitData.weight = storedToday.weight;
         // Update user with Fitbit data
         // If API call failed (rate limit, etc.), preserve stored steps instead of overwriting with 0
         const previousSteps = user.steps;
@@ -470,20 +475,11 @@ router.get('/userdata', async (req, res) => {
         await user.save();
         
         // Store today's data in history
-        const today = FitnessHistory.normalizeDate(new Date());
         await FitnessHistory.findOneAndUpdate(
           { userId: googleId, date: today },
-          {
-            $set: {
-              steps: fitbitData.steps || 0,
-              weight: fitbitData.weight || null,
-              source: 'fitbit',
-              updatedAt: new Date()
-            },
-            $setOnInsert: {
-              createdAt: new Date()
-            }
-          },
+          syncedDay(storedToday, {
+            steps: fitbitData.steps || 0, stepsSource: 'fitbit', weight: fitbitData.weight || null, weightSource: 'fitbit'
+          }),
           { upsert: true }
         );
         
@@ -764,17 +760,13 @@ router.get('/userdata', async (req, res) => {
           if (shouldUpdate) {
             await FitnessHistory.findOneAndUpdate(
               { userId: googleId, date: bucketDate },
-              {
-                $set: {
-                  steps: stepsToSave,
-                  weight: weight || existingEntry?.weight || null, // Preserve existing weight if new is null
-                  source: 'google-fit',
-                  updatedAt: new Date()
-                },
-                $setOnInsert: {
-                  createdAt: new Date()
-                }
-              },
+              syncedDay(existingEntry, {
+                // Steps and weight kept from before keep their origin
+                steps: existingEntry && stepsToSave === existingEntry.steps && stepsToSave !== steps ? undefined : stepsToSave,
+                stepsSource: 'google-fit',
+                weight: weight || undefined,
+                weightSource: 'google-fit'
+              }),
               { upsert: true }
             );
           }
@@ -856,6 +848,11 @@ router.get('/userdata', async (req, res) => {
       ? (stepsFromGoogleFit > 0 || user.steps === 0 ? stepsFromGoogleFit : user.steps)
       : (user.steps || 0);
 
+    // A weight typed today wins over Google Fit's
+    const today = FitnessHistory.normalizeDate(new Date());
+    const storedToday = await FitnessHistory.findOne({ userId: googleId, date: today }).lean();
+    if (hasTypedWeight(storedToday)) weight = storedToday.weight;
+
     // Preserve previous values so we can decide whether to broadcast later
     const previousSteps = user.steps;
     const previousWeight = user.weight;
@@ -871,19 +868,16 @@ router.get('/userdata', async (req, res) => {
 
     // Store historical data for today - use stepsFromGoogleFit (not the preserved user.steps)
     // This ensures history reflects what Google Fit actually returned, even if it's 0
-    const today = FitnessHistory.normalizeDate(new Date());
     await FitnessHistory.findOneAndUpdate(
       { userId: googleId, date: today },
-      {
-        $set: {
-          steps: stepsFromGoogleFit || 0,
-          // `weight` is already converted to lbs above when extracted from buckets,
-          // so don't convert again — just store the value if present
-          weight: (weight !== null && weight !== undefined) ? weight : null,
-          source: 'google-fit',
-          updatedAt: new Date()
-        }
-      },
+      syncedDay(storedToday, {
+        steps: stepsFromGoogleFit || 0,
+        stepsSource: 'google-fit',
+        // `weight` is already converted to lbs above when extracted from buckets,
+        // so don't convert again — just store the value if present
+        weight: (weight !== null && weight !== undefined) ? weight : null,
+        weightSource: 'google-fit'
+      }),
       { upsert: true }
     );
     console.log(`📊 Stored Google Fit history for ${redactEmail(user.email)} on ${today.toISOString()}: steps=${stepsFromGoogleFit}, weight=${(weight !== null && weight !== undefined) ? weight : null} (user.steps preserved as ${steps})`);
@@ -1193,8 +1187,8 @@ router.get('/fitness-history/:googleId', async (req, res) => {
     entriesByDate.forEach((entries, dateKey) => {
       // Sort entries: manual with weight first, then any with weight, then by updatedAt
       entries.sort((a, b) => {
-        const aIsManual = a.source === 'manual' && a.weight !== null;
-        const bIsManual = b.source === 'manual' && b.weight !== null;
+        const aIsManual = hasTypedWeight(a);
+        const bIsManual = hasTypedWeight(b);
         if (aIsManual && !bIsManual) return -1;
         if (!aIsManual && bIsManual) return 1;
         
@@ -1216,11 +1210,12 @@ router.get('/fitness-history/:googleId', async (req, res) => {
     const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
     const recentManualEntries = await FitnessHistory.find({
       userId: googleId,
-      source: 'manual',
-      weight: { $ne: null },
-      $or: [
-        { createdAt: { $gte: twoDaysAgo } },
-        { updatedAt: { $gte: twoDaysAgo } }
+      $and: [
+        TYPED_WEIGHT,
+        { $or: [
+          { createdAt: { $gte: twoDaysAgo } },
+          { updatedAt: { $gte: twoDaysAgo } }
+        ] }
       ]
     }).sort({ updatedAt: -1 }); // Get most recent first
     
@@ -1259,8 +1254,8 @@ router.get('/fitness-history/:googleId', async (req, res) => {
     entriesByDate.forEach((entries, dateKey) => {
       // Sort entries: manual with weight first, then any with weight, then by updatedAt
       entries.sort((a, b) => {
-        const aIsManual = a.source === 'manual' && a.weight !== null && a.weight !== undefined;
-        const bIsManual = b.source === 'manual' && b.weight !== null && b.weight !== undefined;
+        const aIsManual = hasTypedWeight(a);
+        const bIsManual = hasTypedWeight(b);
         if (aIsManual && !bIsManual) return -1;
         if (!aIsManual && bIsManual) return 1;
         

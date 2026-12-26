@@ -151,8 +151,8 @@ test('sync pages through cycles and writes steps, effort and strength per day; m
   const rows = Object.fromEntries((await FitnessHistory.find({ userId: 'wh-user' }).lean()).map((r) => [health.todayYmd(r.date), r]));
   assert.equal(rows['2026-11-07'].steps, 11250);
   assert.equal(rows['2026-11-07'].effortPoints, 59 + 15); // run + generic activity (15 moderate minutes)
-  assert.equal(rows['2026-11-07'].source, 'whoop');
-  assert.equal(rows['2026-11-08'].steps, 0, 'no cycle covers Nov 8: the manual row keeps its value');
+  assert.equal(rows['2026-11-07'].stepsSource, 'whoop');
+  assert.equal(rows['2026-11-08'].steps, null, 'no cycle covers Nov 8: the default 0 becomes no data');
   assert.equal(rows['2026-11-08'].weight, 194, 'manual weigh-in kept');
   assert.equal(rows['2026-11-08'].strengthSessions, 1);
   assert.equal(rows['2026-11-08'].effortPoints, 27);
@@ -202,7 +202,7 @@ test('a manual correction is not undone by the next sync while WHOOP still repor
   assert.equal((await rowsByDay())['2026-11-09'].weight, 197.4);
 
   // The user corrects the weigh-in day by hand (what PUT .../participant/:userId/weight stores)
-  await FitnessHistory.updateOne({ userId: 'wh-user', date: ymd('2026-11-09') }, { $set: { weight: 193.2, source: 'manual' } });
+  await FitnessHistory.updateOne({ userId: 'wh-user', date: ymd('2026-11-09') }, { $set: { weight: 193.2, weightSource: 'manual' } });
 
   // Next day: WHOOP still reports 197.4 -> nothing new, correction stands
   await health.syncHealthHistory(await User.findOne({ googleId: 'wh-user' }), { days: 3, now: new Date('2026-11-10T20:00:00Z') });
