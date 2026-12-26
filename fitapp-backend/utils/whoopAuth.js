@@ -8,6 +8,7 @@
 const crypto = require('crypto');
 const User = require('../models/User');
 const { WHOOP_AUTH_URL, WHOOP_TOKEN_URL, WHOOP_API_BASE, WHOOP_SCOPES, whoopClient } = require('../config/healthSources');
+const { saveIfConnected } = require('../services/health/connection');
 
 const STATE_TTL_MS = 10 * 60 * 1000;
 const STATE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -100,12 +101,12 @@ async function ensureValidWhoopToken(user) {
       user.whoopTokenExpiry = Date.now() + (t.expires_in || 3600) * 1000;
       if (t.refresh_token) user.whoopRefreshToken = t.refresh_token;
       user.whoopLastError = undefined;
-      await user.save();
+      await saveIfConnected(user, 'whoop');
       return user.whoopAccessToken;
     } catch (err) {
       if (err.code === 'invalid_grant' || err.status === 400 || err.status === 401) {
         user.whoopLastError = 'invalid_grant';
-        await user.save().catch(() => {});
+        await saveIfConnected(user, 'whoop').catch(() => {});
       }
       throw err;
     }

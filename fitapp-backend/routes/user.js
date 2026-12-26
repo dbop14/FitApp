@@ -382,6 +382,7 @@ router.get('/userdata', async (req, res) => {
           await health.syncHealthHistory(user);
         } catch (err) {
           console.error(`❌ ${dataSource} sync failed for user ${user.googleId}: ${err.message}`);
+          user = (await User.findOne({ googleId })) || user; // its data may have been deleted meanwhile
         }
       }
       return res.json({
@@ -1103,6 +1104,8 @@ router.get('/datasource', async (req, res) => {
       whoopEnabled: isWhoopEnabled(),
       whoopConnected: !!user.whoopRefreshToken,
       whoopConnectedAt: user.whoopConnectedAt || null,
+      // Sources with a "Delete my data" button
+      sourcesWithData: await require('../services/health/deleteSourceData').sourcesWithData(user),
       sourceLocks: await require('../services/health/sourceLock').getActiveLocks(user.googleId),
       oauthType: user.oauthType || null,
       needsReconnect: health.needsReconnect(user),

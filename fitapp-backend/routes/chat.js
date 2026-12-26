@@ -31,6 +31,9 @@ router.get('/:challengeId/messages', requireParticipantOrBot, async (req, res) =
   }
 });
 
+// Cards about one Participant's steps, workouts or weight.
+const HEALTH_CARDS = ['stepGoalCard', 'goalBonusCard', 'weeklyBonusCard', 'weightLossCard'];
+
 // POST a new chat message
 router.post('/:challengeId/messages', requireParticipantOrBot, async (req, res) => {
   const { challengeId } = req.params;
@@ -92,6 +95,11 @@ router.post('/:challengeId/messages', requireParticipantOrBot, async (req, res) 
       // An Announcement carries a key and is saved and pushed only once. The unique
       // index decides, so it must exist before the first one is saved.
       const { announcementKey } = req.body;
+      // Someone may leave and delete their health data between the bot reading it and
+      // posting about it. Nothing to post then, and the bot must not try another way.
+      if (HEALTH_CARDS.includes(req.body.messageType) && !(await ChallengeParticipant.exists({ challengeId, userId }))) {
+        return res.json({ duplicate: true });
+      }
       if (announcementKey !== undefined) {
         if (typeof announcementKey !== 'string' || !announcementKey) return res.status(400).json({ error: 'Invalid announcementKey' });
         await ChatMessage.createIndexes(); // not init(), which would remember one failure for good

@@ -1,5 +1,5 @@
-// Records where existing days came from: steps and activity in stepsSource, weight in
-// weightSource (#44). Days stored before those fields existed have one label for both.
+// Records where existing days came from: steps in stepsSource, activity in activitySource,
+// weight in weightSource (#44, #45). Days stored before those fields existed have one label.
 // Where it can't say, the origin becomes 'unknown'. Steps, activity, weights and the
 // old label stay as they are, also on Finalized Days.
 //
@@ -15,15 +15,15 @@ const BATCH = 500;
 
 async function recordDayOrigins({ apply = false, log = console.log } = {}) {
   const days = new Set();
-  const counts = { stepsSource: {}, weightSource: {} };
+  const counts = { stepsSource: {}, activitySource: {}, weightSource: {} };
   let ops = [];
-  // The raw collection: the model would drop stepsSource on Finalized Days.
+  // The raw collection: the model would drop the first two on Finalized Days.
   const flush = async () => {
     if (apply && ops.length) await FitnessHistory.collection.bulkWrite(ops, { ordered: false });
     ops = [];
   };
 
-  const rows = FitnessHistory.find({ $or: [{ stepsSource: null }, { weightSource: null }] }).lean().cursor();
+  const rows = FitnessHistory.find({ $or: [{ stepsSource: null }, { activitySource: null }, { weightSource: null }] }).lean().cursor();
   for await (const row of rows) {
     for (const [field, origin] of Object.entries(dayOrigins(row))) {
       if (!origin || row[field]) continue;
@@ -38,7 +38,8 @@ async function recordDayOrigins({ apply = false, log = console.log } = {}) {
 
   const list = (c) => Object.entries(c).map(([origin, n]) => `${origin} ${n}`).join(', ') || 'none';
   log(`${days.size} day(s) without a recorded origin.`);
-  log(`- steps and activity: ${list(counts.stepsSource)}`);
+  log(`- steps: ${list(counts.stepsSource)}`);
+  log(`- activity: ${list(counts.activitySource)}`);
   log(`- weight: ${list(counts.weightSource)}`);
   log(apply ? 'Recorded.' : 'Dry run: nothing was changed. Add --apply to record them.');
   return { days: days.size, ...counts };

@@ -107,12 +107,12 @@ test('writing to a day stored before this change keeps what its old label says',
   const c = await join();
   await seed(0, { steps: 9000, source: 'whoop' });
   await typeWeight(c, 188);
-  assert.deepEqual(dayOrigins(await day()), { stepsSource: 'whoop', weightSource: 'manual' });
+  assert.deepEqual(dayOrigins(await day()), { stepsSource: 'whoop', activitySource: null, weightSource: 'manual' });
 
   await seed(-1, { steps: 0, weight: 188, source: 'manual' });
   await sync(-1, { steps: 5000, weight: 190 }, 'whoop');
   assert.equal((await day(-1)).weight, 188);
-  assert.deepEqual(dayOrigins(await day(-1)), { stepsSource: 'whoop', weightSource: 'manual' });
+  assert.deepEqual(dayOrigins(await day(-1)), { stepsSource: 'whoop', activitySource: null, weightSource: 'manual' });
 });
 
 test('a Finalized Day keeps the origin of its locked steps', async () => {
@@ -122,7 +122,7 @@ test('a Finalized Day keeps the origin of its locked steps', async () => {
     await sync(offset, { steps: 12000, weight: 190 }, 'whoop');
     const row = await day(offset);
     assert.equal(row.steps, 8000);
-    assert.deepEqual(dayOrigins(row), { stepsSource: 'google-fit', weightSource: 'whoop' });
+    assert.deepEqual(dayOrigins(row), { stepsSource: 'google-fit', activitySource: null, weightSource: 'whoop' });
   }
   const doc = await FitnessHistory.findOne({ userId: 'u1', date: daysFromToday(-6) });
   doc.stepsSource = 'whoop';
@@ -158,7 +158,7 @@ for (const [path, send] of [
     await user({ dataSource: 'google-fit' });
     await seed(0, { steps: 100, weight: 190, source: 'sync' });
     await send({ steps: 6000, weight: 190 });
-    assert.deepEqual(dayOrigins(await day()), { stepsSource: 'google-fit', weightSource: 'unknown' });
+    assert.deepEqual(dayOrigins(await day()), { stepsSource: 'google-fit', activitySource: null, weightSource: 'unknown' });
   });
 
   test(`${path}: a stored weight sent back on a later day isn't Google Fit's`, async () => {
@@ -197,7 +197,7 @@ test('Google Fit syncs keep a typed weight and record their own steps', async ()
   assert.deepEqual(stored(await day()), { steps: 6000, weight: 188, stepsSource: 'google-fit', weightSource: 'manual' });
   assert.equal((await day(-1)).steps, 7000);
   assert.equal((await day(-1)).weight, 189);
-  assert.deepEqual(dayOrigins(await day(-1)), { stepsSource: 'google-fit', weightSource: 'manual' });
+  assert.deepEqual(dayOrigins(await day(-1)), { stepsSource: 'google-fit', activitySource: null, weightSource: 'manual' });
   assert.equal((await ChallengeParticipant.findOne({ userId: 'u1' })).lastWeight, 188);
   assert.equal((await User.findOne({ googleId: 'u1' })).weight, 188);
 });
@@ -217,8 +217,8 @@ test('the nightly Google Fit pull and the Fitbit history keep a typed weight', a
   await seed(-1, { steps: 0, weight: 189, source: 'manual' });
   mockGoogleFit({ '-1': { steps: 7000 }, 0: { steps: 6000 } });
   await syncGoogleFitHistoryForUser(u, 3);
-  assert.deepEqual(dayOrigins(await day(-1)), { stepsSource: 'google-fit', weightSource: 'manual' });
-  assert.deepEqual(dayOrigins(await day()), { stepsSource: 'google-fit', weightSource: null });
+  assert.deepEqual(dayOrigins(await day(-1)), { stepsSource: 'google-fit', activitySource: null, weightSource: 'manual' });
+  assert.deepEqual(dayOrigins(await day()), { stepsSource: 'google-fit', activitySource: null, weightSource: null });
 
   await seed(-2, { steps: 0, weight: 188, source: 'manual' });
   u.set({ fitbitAccessToken: 'f', fitbitRefreshToken: 'r', fitbitTokenExpiry: Date.now() + 5 * 86400e3 });
@@ -229,7 +229,7 @@ test('the nightly Google Fit pull and the Fitbit history keep a typed weight', a
   await syncFitbitHistory(u, daysFromToday(-3), daysFromToday(-2));
   assert.deepEqual(stored(await day(-3)), { steps: 4000, weight: 191, stepsSource: 'fitbit', weightSource: 'fitbit' });
   assert.equal((await day(-2)).weight, 188);
-  assert.deepEqual(dayOrigins(await day(-2)), { stepsSource: 'fitbit', weightSource: 'manual' });
+  assert.deepEqual(dayOrigins(await day(-2)), { stepsSource: 'fitbit', activitySource: null, weightSource: 'manual' });
 });
 
 test('opening the app as a Fitbit User keeps a weight typed today', async () => {
@@ -259,7 +259,7 @@ test('moving a typed weight to another day leaves both days their steps', async 
   await seed(-6, { steps: 0, weight: 189, source: 'manual' });
   await call('POST', '/api/admin/fix-weight-date', { userId: 'u1', oldDate: ymd(daysFromToday(-6)), newDate: ymd(daysFromToday(-5)) }, 'admin-google-id');
   assert.equal(await day(-6), null, 'a day with only that weight goes');
-  assert.deepEqual(dayOrigins(await day(-5)), { stepsSource: null, weightSource: 'manual' });
+  assert.deepEqual(dayOrigins(await day(-5)), { stepsSource: null, activitySource: null, weightSource: 'manual' });
 });
 
 test('a weight an App Admin adds counts as typed', async () => {
@@ -297,7 +297,7 @@ test('a day with only a weight has no step data, so it never finalizes', async (
   // Workouts arrived without steps: still no step data, until the Data Source reports it.
   await typeWeight(c, 198, -5);
   await sync(-5, { effortPoints: 20, moderateMinutes: 20, vigorousMinutes: 0, strengthSessions: 0 }, 'whoop');
-  assert.equal((await day(-5)).stepsSource, 'whoop');
+  assert.equal((await day(-5)).activitySource, 'whoop');
   assert.equal(await finalizeV2Days([c]), 0);
   await recordDayOrigins({ apply: true, log: () => {} });
   assert.equal(await finalizeV2Days([c]), 0);
@@ -305,6 +305,19 @@ test('a day with only a weight has no step data, so it never finalizes', async (
   for (const offset of [-3, -4, -5]) assert.equal(days.find((d) => d.date === ymd(daysFromToday(offset))).steps, null);
   await sync(-5, { steps: 7000 }, 'whoop');
   assert.equal(await finalizeV2Days([c]), 1);
+});
+
+// --- the one-time script (activity) ---
+
+test('the script records where activity came from, which was never a Legacy Source', async () => {
+  await seed(-1, { steps: 5000, effortPoints: 10, source: 'whoop' });
+  await seed(-2, { steps: 5000, effortPoints: 10, stepsSource: 'google-fit' });
+  await seed(-3, { steps: 5000, effortPoints: 0, source: 'whoop', finalized: true });
+  await recordDayOrigins({ apply: true, log: () => {} });
+  const origins = async (offset) => { const { stepsSource, activitySource } = await day(offset); return [stepsSource, activitySource]; };
+  assert.deepEqual(await origins(-1), ['whoop', 'whoop']);
+  assert.deepEqual(await origins(-2), ['google-fit', 'unknown']);
+  assert.deepEqual(await origins(-3), ['whoop', undefined]);
 });
 
 // --- the one-time script --------------------------------------------------------------

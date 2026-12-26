@@ -148,11 +148,11 @@ const PrivacyPolicy = () => {
           <p>We retain your information for as long as necessary to provide our services and fulfill the purposes described in this policy:</p>
           <ul className="list-disc pl-6 space-y-2">
             <li><strong>Account Data:</strong> Retained while your account is active and for a reasonable period after account deletion</li>
-            <li><strong>Fitness History:</strong> Retained to provide historical progress tracking</li>
+            <li><strong>Fitness History:</strong> Retained to provide historical progress tracking, until you delete it</li>
             <li><strong>Challenge Data:</strong> Retained for the duration of the challenge and for historical records</li>
             <li><strong>Chat Messages:</strong> Retained as part of challenge history</li>
           </ul>
-          <p>You may request deletion of your data at any time (see Section 8).</p>
+          <p>You may delete synced data or request deletion of your account at any time (see Sections 7 and 8).</p>
         </section>
 
         <section className="mb-8">
@@ -161,11 +161,11 @@ const PrivacyPolicy = () => {
           <ul className="list-disc pl-6 space-y-2">
             <li><strong>Access:</strong> You can access your personal data through the app's settings</li>
             <li><strong>Correction:</strong> You can update your profile information through the app</li>
-            <li><strong>Deletion:</strong> You can request deletion of your account and associated data</li>
-            <li><strong>Disconnect Your Data Source:</strong> You can disconnect Google Health or WHOOP at any time in Data Source Settings, and revoke FitApp's access through your Google account settings or your WHOOP account</li>
+            <li><strong>Deletion:</strong> You can delete the data synced from Google Health or WHOOP yourself in Data Source Settings, and request deletion of your account and associated data. While a challenge still uses that data, you have to leave it or wait for its official result first. Final points, rankings and weight-loss percentages of finished challenges, and weights you typed in, are kept</li>
+            <li><strong>Disconnect Your Data Source:</strong> You can disconnect Google Health or WHOOP at any time in Data Source Settings, which stops syncing but keeps the data already synced, and revoke FitApp's access through your Google account settings or your WHOOP account</li>
             <li><strong>Opt-Out of Challenges:</strong> You can leave challenges at any time, which will remove your data from that challenge's leaderboard</li>
           </ul>
-          <p className="mt-4">To exercise these rights, please contact us using the information provided in Section 10.</p>
+          <p className="mt-4">To exercise rights you can't use in the app, please contact us using the information provided in Section 10.</p>
         </section>
 
         <section className="mb-8">
