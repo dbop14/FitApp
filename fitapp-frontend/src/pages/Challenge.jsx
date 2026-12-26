@@ -259,14 +259,17 @@ const Challenge = () => {
 
     try {
       // First, validate the challenge code
-      const response = await fetchWithAuth(`${getApiUrl()}/api/challenge/code/${encodeURIComponent(challengeCode.trim())}`)
+      const response = await fetch(`${getApiUrl()}/api/challenge/code/${encodeURIComponent(challengeCode.trim())}`, { headers: authHeaders() })
       
       if (!response.ok) {
         const errorText = await response.text()
         console.error('❌ Challenge lookup failed:', errorText)
-        alert(response.status === 429
-          ? 'Too many wrong challenge codes. Please wait 15 minutes and try again.'
-          : 'Challenge not found. Please check the code and try again.')
+        const messages = {
+          401: 'Please log in again to join challenges.',
+          404: 'Challenge not found. Please check the code and try again.',
+          429: 'Too many wrong challenge codes. Please wait 15 minutes and try again.'
+        }
+        alert(messages[response.status] || 'Could not check the challenge code. Please try again.')
         return
       }
       
