@@ -41,7 +41,7 @@ const call = async (who, method, path, body) => {
 };
 const standings = async (c, who = 'BOT') => (await call(who, 'GET', `/api/leaderboard/${c._id}/standings`)).json;
 const SCORES = ['points', 'stepGoalPoints', 'stepGoalDaysAchieved', 'weightLossPoints', 'totalPoints', 'stepPoints', 'goalBonusPoints',
-  'effortPoints', 'strengthPoints', 'weeklyPoints', 'startingWeight', 'finalWeight'];
+  'effortPoints', 'strengthPoints', 'weeklyPoints', 'startingWeight', 'finalWeight', 'weightLossPercentage'];
 const scores = async (c, userId = 'ann') => {
   const p = await ChallengeParticipant.findOne({ challengeId: c._id.toString(), userId }).lean();
   return Object.fromEntries(SCORES.map((f) => [f, p[f]]));
@@ -199,9 +199,9 @@ test('standings: ties share a rank, both win, and each mode has its own breakdow
     challengeId: c._id.toString(), challengeName: 'C', scoringMode: 'classic', official: true, officialAt: officialAt(c).toISOString(),
     winners: ['ann', 'bea'],
     standings: [
-      { userId: 'ann', name: 'ann', picture: 'a.png', rank: 1, points: 1, breakdown: { steps: 1, weightLoss: 0 } },
-      { userId: 'bea', name: 'bea', picture: null, rank: 1, points: 1, breakdown: { steps: 1, weightLoss: 0 } },
-      { userId: 'cat', name: 'cat', picture: null, rank: 3, points: 0, breakdown: { steps: 0, weightLoss: 0 } },
+      { userId: 'ann', name: 'ann', picture: 'a.png', rank: 1, points: 1, weightLossPercentage: 0, breakdown: { steps: 1, weightLoss: 0 } },
+      { userId: 'bea', name: 'bea', picture: null, rank: 1, points: 1, weightLossPercentage: 0, breakdown: { steps: 1, weightLoss: 0 } },
+      { userId: 'cat', name: 'cat', picture: null, rank: 3, points: 0, weightLossPercentage: 0, breakdown: { steps: 0, weightLoss: 0 } },
     ],
   });
   await resetTestDb();

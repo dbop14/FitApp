@@ -27,27 +27,6 @@ const ChallengeDashboard = () => {
     }
     
     return leaderboardData.map(participant => {
-      // Calculate weight loss percentage
-      let weightLossPercentage = null
-      
-      const startWeight = participant.startingWeight || participant.startWeight || participant.initialWeight
-      let currentWeight = participant.lastWeight || participant.currentWeight || participant.weight
-      
-      if (!currentWeight && startWeight) {
-        currentWeight = startWeight
-      }
-      
-      if (startWeight && currentWeight) {
-        const start = parseFloat(startWeight)
-        const current = parseFloat(currentWeight)
-        
-        if (!isNaN(start) && !isNaN(current) && start > 0 && current > 0) {
-          weightLossPercentage = Math.max(0, ((start - current) / start) * 100)
-        }
-      } else if (startWeight) {
-        weightLossPercentage = 0
-      }
-      
       return {
         id: participant.userId,
         name: participant.name || 'Unknown User',
@@ -57,9 +36,7 @@ const ChallengeDashboard = () => {
         weightLossPoints: participant.weightLossPoints || 0,
         lastStepCount: participant.lastStepCount || 0,
         lastStepDate: participant.lastStepDate,
-        startWeight: startWeight,
-        currentWeight: currentWeight,
-        weightLossPercentage: weightLossPercentage,
+        weightLossPercentage: participant.weightLossPercentage ?? null, // null: no weights to compare yet
         isCurrentUser: participant.userId === user?.sub,
         // Points v2 (absent for Classic)
         scoringMode: participant.scoringMode || 'classic',

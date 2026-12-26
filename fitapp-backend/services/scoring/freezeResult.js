@@ -12,6 +12,7 @@ const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const FitnessHistory = require('../../models/FitnessHistory');
 const { scoreParticipant, scoreFields } = require('./recountV2');
 const { applyStartingWeight } = require('./startingWeight');
+const { weightLossPercentage, storedWeightLossPercentage } = require('./weightLoss');
 const { toYmd, startOfDay, addDays, challengeDay, officialAt, isPastOfficialAt } = require('./officialResult');
 
 const DEFAULT_STEP_GOAL = 10000;
@@ -34,20 +35,27 @@ async function finalClassicFields(challenge, participant) {
     const percentLost = ((participant.startingWeight - newest.weight) / participant.startingWeight) * 100;
     weightLossPoints = Math.max(0, Math.round(percentLost));
   }
-  return {
+  const fields = {
     stepGoalPoints: goalDays,
     stepGoalDaysAchieved: goalDays,
     weightLossPoints,
     points: goalDays + weightLossPoints,
     finalWeight: newest?.weight ?? participant.lastWeight,
   };
+  const { startingWeight } = participant;
+  return { ...fields, weightLossPercentage: storedWeightLossPercentage(challenge, { ...fields, startingWeight }) };
 }
 
 async function finalV2Fields(challenge, participant) {
   // A first Weigh-in may have arrived since the last recount.
   await applyStartingWeight(challenge, participant, { asOf: officialAt(challenge) });
   const result = await scoreParticipant(challenge, participant, officialAt(challenge));
-  return { ...scoreFields(result), finalWeight: result.weight.latestWeight ?? participant.lastWeight };
+  const { startingWeight, latestWeight } = result.weight;
+  return {
+    ...scoreFields(result),
+    finalWeight: latestWeight ?? participant.lastWeight,
+    weightLossPercentage: weightLossPercentage(startingWeight, latestWeight),
+  };
 }
 
 async function freeze(id) {
@@ -55,10 +63,14 @@ async function freeze(id) {
   if (!challenge || challenge.officialResultAt) return challenge?.officialResultAt;
   const participants = await ChallengeParticipant.find({ challengeId: String(id) });
   for (const participant of participants) {
-    if (!challengeDay(challenge.startDate)) break; // nothing to count from: the stored scores stand
-    const fields = challenge.scoringMode === 'v2'
-      ? await finalV2Fields(challenge, participant)
-      : await finalClassicFields(challenge, participant);
+    let fields;
+    if (!challengeDay(challenge.startDate)) { // nothing to count from: the stored scores stand
+      fields = { weightLossPercentage: storedWeightLossPercentage(challenge, participant) };
+    } else if (challenge.scoringMode === 'v2') {
+      fields = await finalV2Fields(challenge, participant);
+    } else {
+      fields = await finalClassicFields(challenge, participant);
+    }
     participant.$locals.finalScore = true;
     participant.$locals.v2EngineWrite = true;
     participant.set(fields);

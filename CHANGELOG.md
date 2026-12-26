@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - UI overhaul
 
 ### Security
+- Other Participants, the Challenge Admin included, see only a Weight-loss Percentage. The server works it
+  out, saves it with the Official Result, and sends actual weights only to the User they belong to.
+  `fitapp-backend/scripts/backfillWeightLossPercentage.js` fills in results that are already official.
 - Challenges are private: every challenge, leaderboard and chat route checks who is signed in, and
   only Participants can see a Challenge. Joining needs the Challenge Code. Public challenges are gone.
 - The token in a Google Health connect link no longer works as a sign-in.

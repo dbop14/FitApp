@@ -4,5 +4,6 @@ FitApp is for friends and family, and a Challenge exposes its Participants' step
 
 ## Consequences
 
-- Hiding actual weights isn't built yet ([#41](https://github.com/dbop14/FitApp/issues/41), and [#42](https://github.com/dbop14/FitApp/issues/42) for chat).
+- The server works out the Weight-loss Percentage and saves it with the Official Result. It sends actual weights only to the User they belong to.
+- Chat cards still show weights ([#42](https://github.com/dbop14/FitApp/issues/42)).
 - New routes that touch a Challenge must check that the signed-in User is a Participant.

@@ -47,7 +47,7 @@ const ChallengeParticipant = require('./models/ChallengeParticipant');
 const FitnessHistory = require('./models/FitnessHistory');
 
 const mongoose = require('mongoose');
-const leaderboardRoutes = require('./routes/leaderboard');
+const { router: leaderboardRoutes } = require('./routes/leaderboard');
 const userRoutes = require('./routes/user');
 const authRoutes = require('./routes/auth');
 const challengeRoutes = require('./routes/challenge');

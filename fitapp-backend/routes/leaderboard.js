@@ -10,6 +10,7 @@ const FitnessHistory = require('../models/FitnessHistory');
 const { GOAL_BONUS } = require('../config/scoringV2');
 const { freezeIfDue } = require('../services/scoring/freezeResult');
 const { officialAt, isOver, scoresAreClosed } = require('../services/scoring/officialResult');
+const { weightLossPercentage, storedWeightLossPercentage } = require('../services/scoring/weightLoss');
 const requireSelf = require('../middleware/requireSelf');
 const { requireUser, isChallengeAdmin, requireParticipantOrBot } = require('../middleware/challengeAccess');
 const { limitCodeGuesses } = require('../middleware/codeGuessLimit');
@@ -17,8 +18,7 @@ const { limitCodeGuesses } = require('../middleware/codeGuessLimit');
 // GET leaderboard for a challenge (the bot reads it for Points v2 announcements)
 router.get('/:challengeId', requireParticipantOrBot, async (req, res) => {
   try {
-    await freezeIfDue(req.challenge);
-    res.json(await buildLeaderboard(req.challenge));
+    res.json(await leaderboardFor(req.user, req.challenge));
   } catch (err) {
     console.error('Leaderboard error:', err);
     res.status(500).json({ error: 'Failed to fetch leaderboard', details: err.message });
@@ -30,8 +30,7 @@ router.get('/:challengeId', requireParticipantOrBot, async (req, res) => {
 router.get('/:challengeId/standings', requireParticipantOrBot, async (req, res) => {
   try {
     const { challenge } = req;
-    await freezeIfDue(challenge);
-    const rows = await buildLeaderboard(challenge);
+    const rows = await leaderboardFor(req.user, challenge);
     const official = Boolean(challenge.officialResultAt);
     res.json({
       challengeId: challenge._id.toString(),
@@ -46,6 +45,7 @@ router.get('/:challengeId/standings', requireParticipantOrBot, async (req, res) 
         picture: r.picture,
         rank: r.rank,
         points: r.points,
+        weightLossPercentage: r.weightLossPercentage,
         breakdown: r.breakdown || { steps: r.stepGoalPoints, weightLoss: r.weightLossPoints },
       })),
     });
@@ -54,6 +54,15 @@ router.get('/:challengeId/standings', requireParticipantOrBot, async (req, res) 
     res.status(500).json({ error: 'Failed to fetch standings' });
   }
 });
+
+// The leaderboard as `user` may see it. Actual weights are only in the User's own row:
+// nobody else gets them, not even the Challenge Admin or the bot (docs/adr/0004).
+async function leaderboardFor(user, challenge) {
+  await freezeIfDue(challenge);
+  const rows = await buildLeaderboard(challenge);
+  return rows.map(({ startingWeight, lastWeight, ...row }) => (
+    row.userId === user.googleId ? { ...row, startingWeight, lastWeight } : row));
+}
 
 function buildLeaderboard(challenge) {
   if (scoresAreClosed(challenge)) return buildClosedLeaderboard(challenge);
@@ -87,6 +96,8 @@ async function buildClosedLeaderboard(challenge) {
       stepGoalPoints: p.stepGoalPoints || 0,
       weightLossPoints: p.weightLossPoints || 0,
       stepGoalDaysAchieved: v2 ? (p.goalBonusPoints || 0) / GOAL_BONUS : p.stepGoalDaysAchieved || 0,
+      weightLossPercentage: p.weightLossPercentage !== undefined
+        ? p.weightLossPercentage : storedWeightLossPercentage(challenge, p),
       startingWeight: p.startingWeight,
       lastWeight: p.finalWeight ?? p.lastWeight ?? p.startingWeight,
       lastStepDate: p.lastStepDate,
@@ -166,6 +177,7 @@ async function buildClassicLeaderboard(challenge) {
     // Always start with step points (these are earned during the challenge)
     const stepPoints = p.stepGoalPoints || 0;
     let weightLossPoints = p.weightLossPoints || 0;
+    let percentage = null;
     
     // Get the most recent weight from FitnessHistory if available
     const mostRecentWeightEntry = mostRecentWeightMap[p.userId];
@@ -181,6 +193,7 @@ async function buildClassicLeaderboard(challenge) {
       // Use effectiveLastWeight (from FitnessHistory if available, otherwise participant.lastWeight)
       const weightToUse = effectiveLastWeight !== undefined && effectiveLastWeight !== null ? effectiveLastWeight : p.startingWeight;
       
+      percentage = weightLossPercentage(p.startingWeight, weightToUse);
       const totalWeightLost = p.startingWeight - weightToUse;
       const totalPercentLost = Math.max(0, (totalWeightLost / p.startingWeight) * 100);
       const calculatedWeightLossPoints = roundWeightLossPoints(totalPercentLost);
@@ -244,6 +257,7 @@ async function buildClassicLeaderboard(challenge) {
       totalPoints: finalPoints, // Alias for compatibility
       stepGoalPoints: p.stepGoalPoints || 0,
       weightLossPoints: weightLossPoints,
+      weightLossPercentage: percentage,
       stepGoalDaysAchieved: p.stepGoalDaysAchieved || 0,
       startingWeight: p.startingWeight,
       lastWeight: effectiveLastWeight !== undefined && effectiveLastWeight !== null ? effectiveLastWeight : p.startingWeight, // Use FitnessHistory weight if available, otherwise participant.lastWeight, fallback to startingWeight
@@ -286,6 +300,7 @@ async function buildV2Leaderboard(challenge) {
       today,
       weeks: r.weeks.map((w) => ({ index: w.index, startDate: w.startDate, activeDays: w.activeDays, points: w.points })),
       weightLossPoints: r.categories.weightLoss,
+      weightLossPercentage: weightLossPercentage(r.weight.startingWeight, r.weight.latestWeight),
       stepGoalPoints: p.stepGoalPoints || 0,
       stepGoalDaysAchieved: r.days.filter((d) => d.goalBonusPoints > 0).length,
       startingWeight: p.startingWeight,
@@ -469,4 +484,4 @@ router.delete('/:challengeId/participants/:userId', requireSelf, async (req, res
   }
 });
 
-module.exports = router;
+module.exports = { router, leaderboardFor };

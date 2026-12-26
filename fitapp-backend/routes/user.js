@@ -22,6 +22,15 @@ router.param('googleId', (req, res, next, googleId) => (
   req.user.isBot || googleId === req.user.googleId ? next() : notYours(res)
 ));
 
+// The bot may sync anyone but needs nobody's weight, so its replies carry none (docs/adr/0004).
+const WEIGHT_FIELDS = ['weight', 'profileWeightLbs'];
+router.use((req, res, next) => {
+  if (!req.user.isBot) return next();
+  const send = res.json.bind(res);
+  res.json = (body) => send(JSON.parse(JSON.stringify(body, (key, value) => (WEIGHT_FIELDS.includes(key) ? undefined : value))));
+  next();
+});
+
 // POST /api/user/userdata - upsert user fitness data
 router.post('/userdata', async (req, res) => {
   // Writes steps and weight: the signed-in user's own data only (the bot may sync anyone).
