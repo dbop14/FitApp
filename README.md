@@ -13,7 +13,7 @@ fitapp-backend/    Express + Mongoose API (routes/, models/, services/)
 fitapp-bot/        Matrix bot that posts motivation/milestone messages to challenge chats
 production/        Prod stack: docker-compose + Dockerfiles that build from GitHub `main`
 development/       Dev stack: docker-compose with local volume mounts and hot reload
-scripts/           NAS helper scripts (ssh/sync/docker), used by .cursor/functions.json
+scripts/           NAS helper scripts (ssh/sync/docker)
 design/            Design-system JSON and source app icons
 docs/              Workflow, deployment and feature docs
 deploy-both.sh     Deploys production then development
@@ -32,7 +32,7 @@ deploy-both.sh     Deploys production then development
 
 - **Development:** [development/README.md](development/README.md) — `cd development && cp .env.example .env && ./deploy.sh`
 - **Production:** [production/README.md](production/README.md) — builds images from the `main` branch on GitHub, so push before deploying.
-- **Git workflow:** [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) (`feature/*` → `develop` → `main`).
+- **Git workflow:** [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) (branch from `main`, pull request back to `main`).
 
 ## Docs
 

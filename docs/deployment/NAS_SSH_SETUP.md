@@ -1,23 +1,15 @@
 # Synology NAS SSH Setup Guide
 
-This guide helps you set up easy SSH access to your Synology NAS using the `mynas` function in Cursor.
+This guide helps you set up easy SSH access to your Synology NAS using the `mynas` SSH host and helper scripts.
 
 ## ✅ What's Already Configured
 
 1. **SSH Config Enhanced** (`~/.ssh/config`)
    - Added connection optimization settings
-   - Configured for better Cursor integration
+   - Defined the `mynas` host
    - Set up key-based authentication
 
-2. **Cursor Functions** (`.cursor/functions.json`)
-   - `mynas` - Basic SSH connection
-   - `mynas-sftp` - SFTP file transfer
-   - `mynas-rsync` - File synchronization
-   - `mynas-docker-logs` - View Docker logs
-   - `mynas-docker-status` - Check Docker status
-   - `mynas-restart-services` - Restart services
-
-3. **Helper Scripts** (`scripts/`)
+2. **Helper Scripts** (`scripts/`)
    - `mynas-connect.sh` - Interactive SSH connection
    - `mynas-sync.sh` - File synchronization
    - `mynas-docker.sh` - Docker management
@@ -57,18 +49,7 @@ ssh mynas
 ssh mynas 'echo "Hello from NAS!"'
 ```
 
-### 3. Use Cursor Functions
-
-In Cursor, you can now use these functions:
-
-- **`mynas`** - Opens SSH terminal to your NAS
-- **`mynas-sftp`** - Opens SFTP for file transfers
-- **`mynas-rsync`** - Syncs your project to the NAS
-- **`mynas-docker-logs`** - Views Docker container logs
-- **`mynas-docker-status`** - Shows Docker container status
-- **`mynas-restart-services`** - Restarts all services
-
-### 4. Use Helper Scripts
+### 3. Use Helper Scripts
 
 ```bash
 # Connect to NAS
@@ -97,8 +78,7 @@ In Cursor, you can now use these functions:
 
 1. **Fix SSH authentication** (see step 1 above)
 2. **Test connection**: `ssh mynas`
-3. **Use in Cursor**: Type `mynas` in Cursor's command palette
-4. **Sync your project**: `./scripts/mynas-sync.sh up`
+3. **Sync your project**: `./scripts/mynas-sync.sh up`
 
 ## 🔍 Troubleshooting
 
@@ -121,8 +101,6 @@ In Cursor, you can now use these functions:
 
 ```
 /Volumes/docker/fitapp/
-├── .cursor/
-│   └── functions.json          # Cursor function definitions
 ├── scripts/
 │   ├── mynas-connect.sh        # SSH connection script
 │   ├── mynas-sync.sh           # File sync script
@@ -134,7 +112,7 @@ In Cursor, you can now use these functions:
 
 1. Complete the SSH key setup
 2. Test the connection
-3. Start using the `mynas` function in Cursor
+3. Start using `ssh mynas` and the helper scripts
 4. Set up automated syncing if needed
 
-Your Synology NAS is now ready for easy access through Cursor! 🎉
+Your Synology NAS is now ready for easy SSH access! 🎉

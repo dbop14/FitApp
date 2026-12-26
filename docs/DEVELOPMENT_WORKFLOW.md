@@ -6,126 +6,38 @@ This document outlines the Git workflow and branching strategy for FitApp develo
 
 ```
 main (production)
-  └── develop (integration branch)
-       ├── feature/new-feature-name
-       ├── feature/another-feature
-       └── hotfix/critical-bug-fix
+  ├── feature/new-feature-name
+  └── fix/bug-name
 ```
 
-## Branch Purposes
+`main` is the only long-lived branch. Production builds from it, so it should always be deployable. All other branches are short-lived: they start from `main`, merge back through a pull request, and are then deleted.
 
-### `main` (Production)
-- **Purpose**: Contains only production-ready, tested code
-- **Protection**: Should be protected and require pull requests
-- **Deployment**: Automatically deployed to production (if CI/CD is set up)
-- **Merges**: Only from `develop` (releases) or `hotfix/*` branches
+There is no `develop` branch in this workflow. Older docs may still mention one.
 
-### `develop` (Development Integration)
-- **Purpose**: Integration branch for all new features
-- **Status**: Should always be in a deployable state
-- **Merges**: Receives all feature branches and hotfixes
-
-### `feature/*` (New Features)
-- **Purpose**: Development of new features
-- **Naming**: `feature/user-profile-enhancement`, `feature/leaderboard-improvements`
-- **Lifecycle**: Created from `develop`, merged back to `develop`, then deleted
-
-### `hotfix/*` (Critical Production Fixes)
-- **Purpose**: Urgent fixes for production issues
-- **Naming**: `hotfix/critical-bug`, `hotfix/security-patch`
-- **Lifecycle**: Created from `main`, merged to both `main` and `develop`
-
-### `release/*` (Release Preparation)
-- **Purpose**: Preparing a new version for release
-- **Naming**: `release/v1.1.0`
-- **Lifecycle**: Created from `develop`, merged to `main` and back to `develop`
-
-## Workflow Processes
-
-### Starting a New Feature
+## Workflow
 
 ```bash
-# 1. Ensure you're on develop and it's up to date
-git checkout develop
-git pull origin develop
-
-# 2. Create a new feature branch
+# 1. Start from an up-to-date main
+git checkout main
+git pull origin main
 git checkout -b feature/your-feature-name
 
-# 3. Make your changes and commit frequently
-git add .
+# 2. Commit your changes and push the branch
+git add <files>
 git commit -m "Add feature: description of changes"
-
-# 4. Push the feature branch
 git push -u origin feature/your-feature-name
 
-# 5. Create a Pull Request to develop (if using GitHub/GitLab)
-# OR merge locally:
-git checkout develop
-git merge feature/your-feature-name
-git push origin develop
+# 3. Test on the dev stack (see development/README.md)
 
-# 6. Delete the feature branch (after merge)
-git branch -d feature/your-feature-name
-git push origin --delete feature/your-feature-name
+# 4. Open a pull request to main, and merge it once tested
+gh pr create --base main
+
+# 5. Deploy production from main (see production/README.md)
 ```
 
-### Preparing a Release
+Urgent fixes follow the same steps on a `fix/*` branch.
 
-```bash
-# 1. Create release branch from develop
-git checkout develop
-git pull origin develop
-git checkout -b release/v1.1.0
-
-# 2. Update version numbers, CHANGELOG.md, etc.
-# 3. Test thoroughly
-# 4. Fix any bugs found during testing
-
-# 5. Merge to main
-git checkout main
-git pull origin main
-git merge release/v1.1.0
-git tag -a v1.1.0 -m "Release version 1.1.0"
-git push origin main --tags
-
-# 6. Merge back to develop
-git checkout develop
-git merge release/v1.1.0
-git push origin develop
-
-# 7. Delete release branch
-git branch -d release/v1.1.0
-git push origin --delete release/v1.1.0
-```
-
-### Creating a Hotfix
-
-```bash
-# 1. Create hotfix branch from main
-git checkout main
-git pull origin main
-git checkout -b hotfix/critical-bug
-
-# 2. Fix the critical bug
-git add .
-git commit -m "Fix: description of the fix"
-
-# 3. Merge to main and tag
-git checkout main
-git merge hotfix/critical-bug
-git tag -a v1.0.1 -m "Hotfix: critical bug description"
-git push origin main --tags
-
-# 4. Merge to develop
-git checkout develop
-git merge hotfix/critical-bug
-git push origin develop
-
-# 5. Delete hotfix branch
-git branch -d hotfix/critical-bug
-git push origin --delete hotfix/critical-bug
-```
+To mark a release, tag `main` after merging (see [Version Tagging](#version-tagging)).
 
 ## Commit Message Guidelines
 
@@ -222,7 +134,7 @@ git branch -r
 git fetch origin
 
 # Update current branch
-git pull origin develop
+git pull origin main
 ```
 
 ## Troubleshooting
@@ -258,8 +170,8 @@ git stash pop
 
 1. **Commit Often**: Small, logical commits are easier to review and revert
 2. **Write Clear Messages**: Future you (and your team) will thank you
-3. **Keep develop Stable**: Only merge tested, working code
-4. **Use Feature Branches**: Never commit directly to `main` or `develop`
+3. **Keep main Stable**: Only merge tested, working code
+4. **Use Feature Branches**: Never commit directly to `main`
 5. **Test Before Merging**: Always test your changes before merging
 6. **Update Documentation**: Keep docs in sync with code changes
 7. **Tag Releases**: Always tag production releases for easy rollback
