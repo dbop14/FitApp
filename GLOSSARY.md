@@ -102,7 +102,7 @@ The weight from a Participant's first Weigh-in in a Challenge, used as the basel
 ### Health data
 
 **Data Source**:
-The service a User's steps, workouts and weight come from: Google Health or WHOOP.
+The service a User's steps, workouts and weight come from: Google Health, WHOOP or Oura.
 _Avoid_: Health source, provider, tracker
 
 **Legacy Source**:
