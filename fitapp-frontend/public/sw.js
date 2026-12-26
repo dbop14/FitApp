@@ -15,7 +15,7 @@ self.addEventListener('install', (event) => {
   console.log('📱 [iOS DEBUG] Service worker installing...');
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE).catch((err) => {
+      return cache.addAll(ASSETS_TO_CACHE.map((url) => new Request(url, { cache: 'reload' }))).catch((err) => {
         console.error('Failed to cache some assets:', err);
         // Continue even if some assets fail to cache
       });
@@ -48,6 +48,9 @@ self.addEventListener('fetch', (event) => {
   
   // Only handle GET requests - don't cache POST/PUT/DELETE
   if (request.method !== 'GET') return;
+
+  // The update check must always reach the server (src/utils/appUpdate.js)
+  if (url.pathname === '/version.json') return;
   
   // Handle API calls with cache-first strategy
   // This ensures chat messages, challenges, and other data load from cache
@@ -164,51 +167,28 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   
-  // For static assets (JS, CSS, images, fonts, etc.), use cache-first strategy
-  // This ensures fast loading when revisiting pages
+  if (url.origin !== self.location.origin) return;
+
+  // Built files in /assets/ get a new name whenever they change, so a saved copy is never
+  // out of date. Everything else keeps its name (icons, and all code on the dev server):
+  // ask the network first, and use the saved copy only when offline.
+  const cacheFirst = url.pathname.startsWith('/assets/');
   event.respondWith(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.match(request).then((cached) => {
-        if (url.origin !== self.location.origin) {
-          return fetch(request).catch(() => cached || new Response('', { status: 204 }));
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(request);
+      if (cached && cacheFirst) return cached;
+      try {
+        const response = await fetch(request);
+        // A missing file is answered with index.html: never save that in its place
+        const isPage = (response.headers.get('content-type') || '').includes('text/html');
+        if (response.status === 200 && !isPage) {
+          cache.put(request, response.clone()).catch(() => {});
         }
-        // Cache-first: return cached response immediately if available
-        if (cached) {
-          console.log('📦 [CACHE] Serving asset from cache:', url.pathname);
-          // Update cache in background (stale-while-revalidate)
-          fetch(request)
-            .then((response) => {
-              if (response.status === 200) {
-                const responseClone = response.clone();
-                cache.put(request, responseClone).catch(() => {
-                  // Ignore cache errors
-                });
-              }
-            })
-            .catch(() => {
-              // Ignore network errors - we already have cached data
-            });
-          return cached;
-        }
-        
-        // No cache - fetch from network and cache it
-        console.log('🌐 [NETWORK] Fetching asset from network:', url.pathname);
-        return fetch(request)
-          .then((response) => {
-            // Only cache successful responses
-            if (response.status === 200) {
-              const responseClone = response.clone();
-              cache.put(request, responseClone).catch(() => {
-                // Ignore cache errors - don't block the response
-              });
-            }
-            return response;
-          })
-          .catch((error) => {
-            console.error('❌ [NETWORK] Failed to fetch asset:', url.pathname, error);
-            throw error;
-          });
-      });
+        return response;
+      } catch (error) {
+        if (cached) return cached;
+        throw error;
+      }
     })
   );
 });
