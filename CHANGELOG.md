@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - UI overhaul
 
+### Added
+- "Delete my data" in Data Source Settings removes everything FitApp stored from Google Health or WHOOP and
+  ends the connection. While a Challenge still uses the data, the app names it and says to leave it or wait
+  for its Official Result (`docs/adr/0006`). Disconnecting still only stops syncing.
+
 ### Security
 - Access and refresh tokens of every Data Source and Legacy Source are encrypted in the database. The
   backend needs a `TOKEN_ENCRYPTION_KEY` to start: see `production/README.md`. After deploying, back up
@@ -41,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bot: goal bonus cards no longer repeat in the evening when the bot runs in UTC
 
 ### Changed
-- Each day records where its steps and activity came from separately from where its weight came from.
+- Each day records where its steps, its activity and its weight came from separately.
   Typing in a weight no longer hides the Data Source of the day's steps, and Google Fit and Fitbit no
   longer replace a typed weight. After deploying, back up MongoDB and run
   `node scripts/recordDayOrigins.js --apply` in the backend container once, to record it on existing days.

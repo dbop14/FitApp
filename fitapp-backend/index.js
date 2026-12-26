@@ -541,6 +541,7 @@ app.post('/api/auth/token', async (req, res) => {
 app.use('/api/leaderboard', authenticateJWT, leaderboardRoutes)
 app.use('/api/chat', authenticateJWT, chatRoutes)
 app.use('/api/push', authenticateJWT, pushRoutes)
+app.use('/api/source-data', authenticateJWT, require('./routes/sourceData'))
 
 // Endpoint to refresh Google Fit access token using backend's refresh token
 // This allows frontend to get a new access token without prompting user to login

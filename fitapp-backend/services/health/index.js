@@ -3,11 +3,16 @@
 // provider themselves. Legacy sources (google-fit, fitbit) still run through their
 // existing code for Classic challenges; this module routes the new ones.
 
+const mongoose = require('mongoose');
 const FitnessHistory = require('../../models/FitnessHistory');
+const User = require('../../models/User');
 const { isGoogleHealthEnabled, isWhoopEnabled, SYNC_DAYS } = require('../../config/healthSources');
 const { dayNumber, fromDayNumber } = require('../scoring/scoreChallengeV2');
 const { startOfDay } = require('../scoring/officialResult');
-const { dayOrigins, hasTypedWeight } = require('./dayOrigins');
+const {
+  ACTIVITY_FIELDS, dayOrigins, hasActivity, hasStepData, hasTypedWeight, keptActivityOrigin,
+} = require('./dayOrigins');
+const { stillConnected } = require('./connection');
 const googleHealth = require('./googleHealth');
 const whoop = require('./whoop');
 
@@ -89,9 +94,9 @@ function buildDailyRows({ steps, weights, workouts }) {
 
 // The user's most recent stored weight, however old (null if none). Its `source` is
 // where the weight came from.
-async function latestStoredWeight(userId) {
+async function latestStoredWeight(userId, { session = null } = {}) {
   const row = await FitnessHistory.findOne({ userId, weight: { $gt: 0 } })
-    .sort({ date: -1, updatedAt: -1 }).select('date weight weightSource source').lean();
+    .sort({ date: -1, updatedAt: -1 }).select('date weight weightSource source').session(session).lean();
   return row ? { weight: row.weight, date: row.date, source: dayOrigins(row).weightSource } : null;
 }
 
@@ -122,25 +127,21 @@ async function keepChangedWeights(user, weights) {
 
 // Write rows to FitnessHistory. Finalized days keep their steps/activity (the
 // model drops those writes); a manual weigh-in on a day is never overwritten.
-async function writeRows(userId, rows, source) {
+async function writeRows(userId, rows, source, { session = null } = {}) {
   let written = 0;
   for (const r of rows) {
     const date = startOfDay(r.date);
-    const existing = await FitnessHistory.findOne({ userId, date }).lean();
+    const existing = await FitnessHistory.findOne({ userId, date }).session(session).lean();
     const set = { updatedAt: new Date() };
-    const activity = ['effortPoints', 'moderateMinutes', 'vigorousMinutes', 'strengthSessions'];
-    for (const f of ['steps', ...activity]) {
+    for (const f of ['steps', ...ACTIVITY_FIELDS]) {
       if (r[f] !== undefined) set[f] = r[f];
     }
-    // The origin goes with the steps: a day this source has no steps for keeps the old
-    // source's steps and origin. Workouts alone set it only on a day without steps.
-    if (r.steps !== undefined) {
-      set.stepsSource = source;
-    } else if (activity.some((f) => r[f] > 0) && !(existing?.steps > 0)) {
-      set.stepsSource = source;
-      // A 0 this source didn't report is not its step count.
-      if (existing?.steps === 0 && dayOrigins(existing).stepsSource !== source) set.steps = null;
-    }
+    // Each origin goes with its own data: a day this source has no steps for keeps the
+    // old source's steps and their origin, also when the workouts are now this source's.
+    if (r.steps !== undefined) Object.assign(set, { stepsSource: source, ...keptActivityOrigin(existing) });
+    if (hasActivity(r)) set.activitySource = source;
+    // Nobody reported these 0 steps: they are the default of a day where a weight was typed.
+    if (r.steps === undefined && hasActivity(r) && existing?.steps === 0 && !hasStepData(existing)) set.steps = null;
     if (r.weight !== undefined && !hasTypedWeight(existing)) {
       set.weight = r.weight;
       set.weightSource = source;
@@ -151,7 +152,7 @@ async function writeRows(userId, rows, source) {
     await FitnessHistory.findOneAndUpdate(
       { userId, date },
       { $set: set, $setOnInsert: onInsert },
-      { upsert: true, new: true },
+      { upsert: true, new: true, session },
     );
     written++;
   }
@@ -173,18 +174,27 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
   const weights = await keepChangedWeights(user, rawWeights);
   const profileReading = rawWeights.filter((w) => w.undated).at(-1);
   const rows = buildDailyRows({ steps, weights, workouts });
-  await writeRows(user.googleId, rows, adapter.name);
   const today = rows.find((r) => r.date === endYmd) || { date: endYmd };
-  // Current weight = newest stored weigh-in of any source (a manual entry on a
-  // day beats the synced value), so it never goes stale or blank.
-  const latest = await latestStoredWeight(user.googleId);
-  const latestWeight = latest ? latest.weight : null;
-  // Keep the User summary fields current for existing screens.
-  user.steps = today.steps ?? user.steps ?? 0;
-  if (latestWeight) user.weight = latestWeight;
-  if (profileReading) user.profileWeightLbs = profileReading.weightLbs;
-  user.lastSync = now;
-  await user.save();
+  const connected = { googleId: user.googleId, ...stillConnected(user, adapter.name) };
+  let latestWeight;
+  let summary;
+  // One transaction, because the User may delete this source's data while it syncs
+  // (deleteSourceData.js). Both write to the User, so one of them has to wait, and a sync
+  // that comes second finds its connection gone and stores nothing.
+  await mongoose.connection.transaction(async (session) => {
+    await writeRows(user.googleId, rows, adapter.name, { session });
+    // Current weight = newest stored weigh-in of any source (a manual entry on a
+    // day beats the synced value), so it never goes stale or blank.
+    latestWeight = (await latestStoredWeight(user.googleId, { session }))?.weight ?? null;
+    // Keep the User summary fields current for existing screens.
+    summary = { steps: today.steps ?? user.steps ?? 0, lastSync: now };
+    if (latestWeight) summary.weight = latestWeight;
+    if (profileReading) summary.profileWeightLbs = profileReading.weightLbs;
+    // Not user.save(): its hook writes outside the transaction and would wait for it forever.
+    const { matchedCount } = await User.updateOne(connected, { $set: summary }, { session });
+    if (!matchedCount) throw Object.assign(new Error(`${adapter.name} was disconnected during the sync`), { code: 'disconnected' });
+  });
+  user.set(summary);
   return { source: adapter.name, rows, today, latestWeight };
 }
 

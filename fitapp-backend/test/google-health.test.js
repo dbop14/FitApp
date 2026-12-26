@@ -170,7 +170,7 @@ test('sync writes steps, weight, effort and strength per day; keeps manual weigh
   assert.equal(rows['2026-11-08'].effortPoints, 12);
   assert.equal(rows['2026-11-09'].steps, null, 'no step data yet is stored as null, not 0');
   assert.equal(rows['2026-11-09'].effortPoints, 10);
-  assert.equal(rows['2026-11-09'].stepsSource, 'google-health');
+  assert.equal(rows['2026-11-09'].activitySource, 'google-health');
   assert.ok(calls.every((c) => c.auth === 'Bearer gh-access'));
 });
 

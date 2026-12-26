@@ -122,6 +122,22 @@ export const disconnectWhoop = async ({ confirm = false } = {}) => {
   return json;
 };
 
+const sourceDataUrl = (source, { unknownWeights = false } = {}) => `${getApiUrl()}/api/source-data/${source}?unknownWeights=${unknownWeights}`;
+
+// What "Delete my data" would delete for a source, what stays, and the Challenges that block it.
+export const previewSourceDeletion = async (source, options) => {
+  const { ok, json } = await authedJson(sourceDataUrl(source, options));
+  if (!ok) throw new Error(json.error || 'Could not check your data');
+  return json;
+};
+
+// Delete it. If Challenges still use the data, the error lists them in `blocking`.
+export const deleteSourceData = async (source, options) => {
+  const { ok, json } = await authedJson(sourceDataUrl(source, options), { method: 'DELETE' });
+  if (!ok) throw Object.assign(new Error(json.error || 'Could not delete your data'), { blocking: json.blocking });
+  return json;
+};
+
 // Max heart rate for Effort Points when a workout has no zone breakdown. null resets to the default.
 export const updateMaxHeartRate = async (maxHeartRate) => {
   const response = await fetch(`${getApiUrl()}/api/user/max-heart-rate`, {

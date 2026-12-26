@@ -2,6 +2,7 @@
 const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('../config/auth');
 const { GOOGLE_HEALTH_SCOPES, googleHealthClient } = require('../config/healthSources');
+const { saveIfConnected } = require('../services/health/connection');
 
 const STATE_PURPOSE = 'google-health-connect';
 
@@ -81,12 +82,12 @@ async function ensureValidGoogleHealthToken(user) {
     user.googleHealthTokenExpiry = Date.now() + (t.expires_in || 3600) * 1000;
     if (t.refresh_token) user.googleHealthRefreshToken = t.refresh_token;
     user.googleHealthLastError = undefined;
-    await user.save();
+    await saveIfConnected(user, 'google-health');
     return user.googleHealthAccessToken;
   } catch (err) {
     if (err.code === 'invalid_grant') {
       user.googleHealthLastError = 'invalid_grant';
-      await user.save().catch(() => {});
+      await saveIfConnected(user, 'google-health').catch(() => {});
     }
     throw err;
   }

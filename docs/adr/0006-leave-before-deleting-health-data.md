@@ -8,10 +8,12 @@ We rejected two alternatives. Making people wait for the Challenge to end could 
 
 ## Consequences
 
-- Deletion isn't built yet ([#45](https://github.com/dbop14/FitApp/issues/45), [#46](https://github.com/dbop14/FitApp/issues/46), [#51](https://github.com/dbop14/FitApp/issues/51)).
+- Built for Google Health and WHOOP (`fitapp-backend/services/health/deleteSourceData.js`). Not yet for Legacy Sources ([#46](https://github.com/dbop14/FitApp/issues/46)) and Oura ([#51](https://github.com/dbop14/FitApp/issues/51)).
 - Leaving must stay possible until the Official Result. If it is ever blocked earlier, people could be unable to delete their data in time.
 - The Source Lock survives deletion, so deleting is not a way to switch Data Source ([ADR-0002](0002-data-source-locks-during-points-v2.md)).
 - Someone who deletes and then rejoins may not get their deleted days back.
-- Only weights synced from that source are deleted. Weights typed in by hand stay.
+- Only weights synced from that source are deleted. Weights typed in by hand stay. Some older weights could be either; the User chooses whether those go too.
+- Steps and activity of unknown origin are deleted, because they may be from that source.
+- The bot's cards about the User for the deleted days go too. Its step updates stay, because they list everyone.
 - After the Official Result, final points, rank and Weight-loss Percentage stay, even when the weights behind them are deleted.
 - Covering Legacy Sources is a small exception to doing no new work on them, made for privacy.
