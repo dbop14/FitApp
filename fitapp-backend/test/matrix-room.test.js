@@ -35,11 +35,12 @@ test("a new Challenge's Matrix room is invite-only and not listed", async () => 
   const res = await fetch(`${app.base}/api/challenge`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sign('alice')}` },
-    body: JSON.stringify({ name: 'Winter', startDate: ymd(daysFromToday(1)), endDate: ymd(daysFromToday(30)), stepGoal: 10000, weighInDay: 'monday', challengeCode: 'FIT11111' }),
+    body: JSON.stringify({ name: 'Winter', startDate: `${ymd(daysFromToday(1))}T00:00:00`, endDate: `${ymd(daysFromToday(30))}T00:00:00`, stepGoal: 10000, weighInDay: 'monday', challengeCode: 'FIT11111' }),
   });
   assert.equal(res.status, 200);
   assert.equal((await Challenge.findOne({ name: 'Winter' })).matrixRoomId, '!room:test');
   assert.equal(rooms.length, 1);
   assert.equal(rooms[0].preset, 'private_chat');
   assert.equal(rooms[0].visibility, 'private');
+  assert.equal(rooms[0].topic, `Fitness challenge: 10000 steps daily goal. Duration: ${ymd(daysFromToday(1))} to ${ymd(daysFromToday(30))}`);
 });

@@ -10,8 +10,6 @@ const ChallengeForm = ({ onCreate, onClose }) => {
   const [name, setName] = useState('')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
-  const [startTime, setStartTime] = useState('08:00')
-  const [endTime, setEndTime] = useState('20:00')
   const [stepGoal, setStepGoal] = useState(8000)
   const [botName, setBotName] = useState('FitBot')
   // Bot avatar is no longer chosen in the UI (the app shows a bot icon); the backend keeps its default.
@@ -70,32 +68,17 @@ const ChallengeForm = ({ onCreate, onClose }) => {
   const handleSubmit = async (e) => {
     e.preventDefault()
 
-    // Combine date and time for start and end
-    const startDateTime = startDate && startTime ? `${startDate}T${startTime}:00` : startDate
-    const endDateTime = endDate && endTime ? `${endDate}T${endTime}:00` : endDate
-
-    // Validate that end date/time is not before start date/time
-    if (startDateTime && endDateTime) {
-      const start = new Date(startDateTime)
-      const end = new Date(endDateTime)
-
-      if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-        alert('Please enter valid start and end dates/times.')
-        return
-      }
-
-      if (end < start) {
-        alert('End date and time cannot be before the start date and time. Please adjust your challenge dates.')
-        return
-      }
+    if (endDate < startDate) {
+      alert('The end date cannot be before the start date. Please adjust your challenge dates.')
+      return
     }
-    
+
     const challengeData = {
       name,
-      startDate: startDateTime,
-      endDate: endDateTime,
-      startTime,
-      endTime,
+      // A Challenge runs for whole days. The midnight is only there because a bare date
+      // is read as UTC in places, which is the day before in America/New_York.
+      startDate: `${startDate}T00:00:00`,
+      endDate: `${endDate}T00:00:00`,
       stepGoal,
       botName,
       botAvatar,
@@ -246,14 +229,6 @@ const ChallengeForm = ({ onCreate, onClose }) => {
           <div>
             <label className="label" htmlFor="cf-end">End date</label>
             <input id="cf-end" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required className="input" />
-          </div>
-          <div>
-            <label className="label" htmlFor="cf-start-time">Start time</label>
-            <input id="cf-start-time" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className="input" />
-          </div>
-          <div>
-            <label className="label" htmlFor="cf-end-time">End time</label>
-            <input id="cf-end-time" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className="input" />
           </div>
         </div>
 
