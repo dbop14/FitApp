@@ -5,5 +5,5 @@ FitApp is for friends and family, and a Challenge exposes its Participants' step
 ## Consequences
 
 - The server works out the Weight-loss Percentage and saves it with the Official Result. It sends actual weights only to the User they belong to.
-- Chat cards still show weights ([#42](https://github.com/dbop14/FitApp/issues/42)).
+- Weight-loss cards in chat say and store only the percentage. Matrix rooms keep the pounds in cards posted before this.
 - New routes that touch a Challenge must check that the signed-in User is a Participant.

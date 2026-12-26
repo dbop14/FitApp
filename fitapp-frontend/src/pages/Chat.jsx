@@ -905,7 +905,9 @@ const Chat = () => {
                       ? <span className="text-sm font-bold">+{msg.cardData.points}</span>
                       : <Icon name="check" className="h-5 w-5" strokeWidth={2.5} />;
                   } else if (msg.messageType === 'weightLossCard') {
-                    detail = `Lost ${msg.cardData?.weightLost} lbs`;
+                    // Some older cards have no percentage, and some have it as text
+                    const lost = Number(msg.cardData?.weightLossPercentage);
+                    detail = lost > 0 ? `Lost ${lost.toFixed(1)}%` : '';
                     badge = <Icon name="trending-down" className="h-5 w-5" />;
                   } else if (msg.messageType === 'welcomeCard') {
                     title = msg.cardData?.userName || 'New participant';
