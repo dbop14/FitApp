@@ -68,8 +68,27 @@ async function getDailySteps(user, startYmd, endYmd) {
   return days;
 }
 
-// Not built yet: weight is #48, workouts are #50.
-const getWeights = async () => [];
+// Without the `personal` permission Oura still sends the profile, but with only an id.
+function withPermission(info) {
+  if (!['age', 'weight', 'height', 'biological_sex'].some((key) => key in info)) throw new OuraError('Oura personal_info -> only an id', 'permission');
+  return info;
+}
+
+// Oura has one weight, in the profile, without a date. So like WHOOP's it is a reading for the
+// last synced day, marked `undated`: syncHealthHistory stores it only when it has changed.
+// Nothing else of the profile is kept, and none of it is logged. Throws when the read fails:
+// syncHealthHistory then goes on without a weight.
+//
+// Oura's documentation doesn't give the unit. Kilograms is an assumption, because its other
+// measurements are metric.
+const KG_PER_LB = 0.45359237;
+async function getWeights(user, startYmd, endYmd) {
+  const { weight } = withPermission(await read(user, 'personal_info'));
+  if (!(weight > 0)) return []; // not filled in
+  return [{ date: endYmd, time: new Date().toISOString(), weightLbs: Math.round((weight / KG_PER_LB) * 10) / 10, undated: true }];
+}
+
+// Not built yet: #50.
 const getWorkouts = async () => [];
 
 // --- Connect-time check --------------------------------------------------------------
@@ -79,11 +98,7 @@ const getWorkouts = async () => [];
 async function checkAccess(token, todayYmd, now = new Date()) {
   const dates = dateRange(todayYmd, todayYmd);
   const reads = {
-    personal: async () => {
-      // Without the permission this still answers, with only an id.
-      const info = await get(token, 'personal_info', {}, { needsNoPermission: true });
-      if (!['age', 'weight', 'height', 'biological_sex'].some((key) => key in info)) throw new OuraError('Oura personal_info -> only an id', 'permission');
-    },
+    personal: async () => withPermission(await get(token, 'personal_info', {}, { needsNoPermission: true })),
     daily: () => get(token, 'daily_activity', { ...dates, fields: 'day' }),
     workout: () => get(token, 'workout', dates),
     heartrate: () => get(token, 'heartrate', {

@@ -9,7 +9,7 @@ import DeleteSourceDataModal from '../components/DeleteSourceDataModal'
 import OuraConsentModal from '../components/OuraConsentModal'
 import { forgetDeletedSource } from '../utils/healthCopies'
 import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, disconnectGoogleHealth, updateMaxHeartRate, startWhoopConnect, disconnectWhoop, startOuraConnect, disconnectOura } from '../utils/apiService'
-import { availableSources, OURA_DAY_NOTE, OURA_MEMBERSHIP_NOTE } from '../utils/dataSources'
+import { availableSources, OURA_DAY_NOTE, OURA_MEMBERSHIP_NOTE, OURA_WEIGHT_NOTE } from '../utils/dataSources'
 
 const GOOGLE_HEALTH_ERRORS = {
   ACCOUNT_NOT_LINKED: 'Your Fitbit login has not been moved to a Google account yet. Move it in the Fitbit app, then connect again.',
@@ -574,8 +574,8 @@ const DataSourceSettings = () => {
                 onDisconnect={handleDisconnectOura}
                 onDelete={askToDelete('oura')}
                 connectLabel="Connect Oura"
-                blurb="Syncs your daily steps. Needs an active Oura Membership. Sleep is not read."
-                activeText="Your steps sync from Oura"
+                blurb="Syncs your daily steps and the weight in your Oura profile. Needs an active Oura Membership. Sleep is not read."
+                activeText="Your steps and weight sync from Oura"
               >
                 {dataSource === 'oura' && ouraConnected && (ouraMembershipLapsed || needsReconnect) && (
                   <div className="border-t border-line px-4 py-4 sm:px-5">
@@ -585,7 +585,7 @@ const DataSourceSettings = () => {
                         <p>{OURA_MEMBERSHIP_NOTE}</p>
                       ) : (
                         <div>
-                          <p>Your Oura connection stopped working. Reconnect, and allow all four permissions, to keep your steps syncing.</p>
+                          <p>Your Oura connection stopped working. Reconnect, and allow all four permissions, to keep your steps and weight syncing.</p>
                           <button onClick={() => setAskingOuraConsent(true)} disabled={isLoading} className="btn btn-sm btn-primary mt-3">
                             Reconnect Oura
                           </button>
@@ -594,7 +594,10 @@ const DataSourceSettings = () => {
                     </div>
                   </div>
                 )}
-                <p className="border-t border-line px-4 py-4 text-xs text-ink-muted sm:px-5">{OURA_DAY_NOTE}</p>
+                <div className="space-y-2 border-t border-line px-4 py-4 text-xs text-ink-muted sm:px-5">
+                  <p>{OURA_WEIGHT_NOTE}</p>
+                  <p>{OURA_DAY_NOTE}</p>
+                </div>
               </SourceCard>
             )}
 

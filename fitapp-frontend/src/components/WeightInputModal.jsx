@@ -3,6 +3,7 @@ import { fetchWithAuth, getApiUrl } from '../utils/apiService'
 import Modal from './ui/Modal'
 import Icon from './ui/Icon'
 import LoadingSpinner from './ui/LoadingSpinner'
+import { OURA_WEIGHT_NOTE } from '../utils/dataSources'
 import { isWeighInDayToday, localYmd, WEIGHT_SOURCE_NAMES } from '../utils/weighIn'
 
 /**
@@ -44,7 +45,7 @@ const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user 
     }
   }, [isOpen, isWeighInDay, user?.sub])
 
-  // Pre-fill with the newest stored weigh-in (manual, Google Health or WHOOP).
+  // Pre-fill with the newest stored weigh-in (manual, Google Health, WHOOP or Oura).
   // For server-synced sources, GET userdata first so today's data is pulled in.
   const fetchMostRecentWeight = async () => {
     setLoading(true)
@@ -248,6 +249,7 @@ const WeightInputModal = ({ isOpen, onClose, challenge, onWeightSubmitted, user 
             <p className="mt-1.5 text-sm text-ink-muted">
               {prefill ? 'Edit the number to correct it, or confirm it as is.' : 'Enter your current weight in pounds.'}
             </p>
+            {user?.dataSource === 'oura' && <p className="mt-1.5 text-sm text-ink-muted">{OURA_WEIGHT_NOTE}</p>}
           </div>
 
           {error && (

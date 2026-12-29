@@ -1,4 +1,4 @@
-// Oura as a Data Source (#47): switch, consent, connecting, steps, tokens, errors, Source Lock.
+// Oura as a Data Source (#47, #48): switch, consent, connecting, steps, weight, tokens, errors, Source Lock.
 const { test, before, after, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { sign, startApp } = require('./helpers');
@@ -237,12 +237,13 @@ test('a failed reconnect leaves a working Oura connection alone', async () => {
   assert.deepEqual([u.dataSource, u.ouraAccessToken, u.ouraRefreshToken], ['oura', 'ou-access', 'ou-refresh']);
 });
 
-test('nothing Oura says about the person is stored except their steps', async () => {
+test('nothing Oura says about the person is stored except their steps and weight', async () => {
   await user();
   oura.personal = { id: 'person-id', age: 94310, weight: 81.5, height: 9.8213, biological_sex: 'x-sex', email: 'someone@example.com' };
   await connect();
   await syncsDone();
-  const row = JSON.stringify(await User.collection.findOne({ googleId: 'u1' }));
+  assert.equal((await stored()).weight, 179.7);
+  const row = JSON.stringify([await User.collection.findOne({ googleId: 'u1' }), await FitnessHistory.collection.find().toArray()]);
   for (const value of ['person-id', '94310', '9.8213', 'x-sex', 'someone@']) assert.ok(!row.includes(`"${value}`) && !row.includes(`:${value}`), value);
   assert.ok(!oura.calls.some((c) => /sleep|readiness/.test(c.name)));
 });
@@ -263,7 +264,7 @@ test('a day Oura doesn\'t return is missing, a day with 0 steps is 0, and the la
   assert.deepEqual(Object.entries(days).map(([d, r]) => [d, r.steps]).sort(), [['2026-11-07', 9000], ['2026-11-08', null], ['2026-11-09', 0], ['2026-11-10', 4100]]);
   assert.equal(days['2026-11-08'].stepsSource, undefined);
   assert.equal(oura.of('daily_activity').length, 2, 'followed next_token');
-  assert.ok(oura.calls.every((c) => c.name === 'daily_activity'), 'reads nothing it doesn\'t store');
+  assert.ok(oura.calls.every((c) => ['daily_activity', 'personal_info'].includes(c.name)), 'reads nothing it doesn\'t store');
 });
 
 test('Oura\'s day stands: steps after midnight stay on the day before', async () => {
@@ -305,6 +306,97 @@ test('both scheduled syncs include Oura, and its steps count in a Classic and a 
   await backfillStepHistoryAndPoints();
   assert.equal((await history())[daysAgo(5)].steps, 11000);
   assert.equal(await points('classic'), 2);
+});
+
+// --- weight ----------------------------------------------------------------------
+
+const syncOn = async (ymd) => health.syncHealthHistory(await stored(), { now: at(ymd) });
+const weights = async () => Object.fromEntries(Object.entries(await history()).filter(([, r]) => r.weight > 0).map(([d, r]) => [d, r.weight]));
+const typeWeight = (ymd, weight) => FitnessHistory.create({ userId: 'u1', date: new Date(`${ymd}T00:00:00`), steps: null, weight, weightSource: 'manual' });
+
+test('a changed weight is recorded once, on the day it is noticed', async () => {
+  await connected();
+  oura.personal.weight = 80;
+  await syncOn('2026-11-08');
+  await syncOn('2026-11-09');
+  assert.deepEqual(await weights(), { '2026-11-08': 176.4 });
+  oura.personal.weight = 81.5;
+  await syncOn('2026-11-10');
+  await syncOn('2026-11-11');
+  assert.deepEqual(await weights(), { '2026-11-08': 176.4, '2026-11-10': 179.7 });
+  assert.equal((await history())['2026-11-10'].weightSource, 'oura');
+  assert.equal((await stored()).weight, 179.7);
+});
+
+test('a typed weight wins on its day, and later syncs don\'t undo it', async () => {
+  await connected();
+  await typeWeight('2026-11-10', 190);
+  await syncOn('2026-11-10'); // Oura says 176.4
+  assert.deepEqual(await weights(), { '2026-11-10': 190 });
+  await syncOn('2026-11-10');
+  await syncOn('2026-11-11');
+  assert.deepEqual(await weights(), { '2026-11-10': 190 });
+  assert.equal((await stored()).weight, 190);
+
+  oura.personal.weight = 81.5;
+  await syncOn('2026-11-12');
+  await FitnessHistory.updateOne({ userId: 'u1', weight: 179.7 }, { $set: { weight: 185, weightSource: 'manual' } });
+  await syncOn('2026-11-12');
+  await syncOn('2026-11-13');
+  assert.deepEqual(await weights(), { '2026-11-10': 190, '2026-11-12': 185 });
+});
+
+test('a weight Oura doesn\'t have adds nothing, and connecting doesn\'t repeat a weight FitApp already has', async () => {
+  await connected();
+  for (const weight of [null, undefined, 0]) {
+    oura.personal = { id: 'made-up', age: 40, weight };
+    await syncOn('2026-11-08');
+  }
+  assert.deepEqual(await weights(), {});
+  await typeWeight('2026-11-05', 176.4);
+  oura.personal = { id: 'made-up', weight: 80 };
+  await syncOn('2026-11-09');
+  assert.deepEqual(await weights(), { '2026-11-05': 176.4 });
+});
+
+test('a sync with a User loaded before the change was noticed doesn\'t record it again', async () => {
+  // The nightly job loads every User first, and may reach this one after midnight.
+  await connected();
+  await syncOn('2026-11-09');
+  const early = await stored();
+  oura.personal.weight = 81.5;
+  await syncOn('2026-11-10');
+  await health.syncHealthHistory(early, { now: at('2026-11-11') });
+  assert.deepEqual(await weights(), { '2026-11-09': 176.4, '2026-11-10': 179.7 });
+});
+
+test('Oura\'s and WHOOP\'s profile weights are kept apart', async () => {
+  await connected({ profileWeightLbs: 200 });
+  await typeWeight('2026-11-09', 176.4);
+  await syncOn('2026-11-10');
+  assert.deepEqual(await weights(), { '2026-11-09': 176.4 }, 'not compared with WHOOP\'s 200');
+  const u = await stored();
+  assert.deepEqual([u.profileWeightLbs, u.ouraProfileWeightLbs], [200, 176.4]);
+});
+
+test('no response gives Oura\'s weight to another Participant, the Challenge Admin or the bot', async () => {
+  await connected();
+  await syncOn(today()); // 176.4
+  await User.create({ googleId: 'boss', name: 'B' });
+  const c = await Challenge.create({ name: 'Autumn', scoringMode: 'v2', startDate: daysAgo(10), endDate: daysAgo(-20), stepGoal: 10000, participants: ['u1', 'boss'], admin: 'boss' });
+  for (const userId of ['u1', 'boss']) await ChallengeParticipant.create({ challengeId: String(c._id), userId });
+  const board = await call('GET', `/api/leaderboard/${c._id}`, undefined, 'boss');
+  assert.equal(board.status, 200);
+  assert.match(JSON.stringify(board.body), /u1/);
+  assert.doesNotMatch(JSON.stringify(board.body), /176\.4|ouraProfileWeight/);
+  assert.equal((await call('GET', '/api/user/userdata?googleId=u1', undefined, 'boss')).status, 403);
+  const bot = await fetch(`${app.base}/api/user/userdata`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-bot-secret': process.env.BOT_PASSWORD }, body: JSON.stringify({ googleId: 'u1' }),
+  });
+  const text = await bot.text();
+  assert.equal(bot.status, 200);
+  assert.match(text, /u1/);
+  assert.doesNotMatch(text, /176\.4|ouraProfileWeight/);
 });
 
 // --- tokens ----------------------------------------------------------------------
@@ -402,6 +494,47 @@ test('a permission taken away later asks to reconnect', async () => {
   await connected();
   oura.answers.daily_activity = refused('Missing scopes: daily');
   assert.deepEqual(await status(), { reconnect: true, membership: false });
+});
+
+test('a failed weight read doesn\'t stop the steps, and the weight is noticed later', async () => {
+  await connected();
+  oura.days = { [today()]: 6400 };
+  for (const answer of [() => json(500, {}), () => json(429, {}), () => new Response('<html>'), () => { throw new TypeError('fetch failed'); }, refused('Forbidden')]) {
+    await FitnessHistory.deleteMany({});
+    oura.answers.personal_info = answer;
+    await status();
+    const day = (await history())[today()];
+    assert.deepEqual([day.steps, day.weight], [6400, undefined]);
+  }
+  oura.answers = {};
+  await status();
+  assert.equal((await history())[today()].weight, 176.4);
+});
+
+test('a refused weight read still says what is wrong, until Oura answers again', async () => {
+  await connected();
+  oura.days = { [today()]: 6400 };
+  const lapsed = { reconnect: false, membership: true };
+  const mustReconnect = { reconnect: true, membership: false };
+  const fine = { reconnect: false, membership: false };
+  for (const [answer, expected] of [
+    [refused('Forbidden'), lapsed],
+    [refused('The user\'s Oura subscription has expired'), lapsed],
+    [refused('Missing scopes: personal'), mustReconnect],
+    [() => json(200, { id: 'made-up' }), mustReconnect], // what Oura answers without the permission
+    [() => json(401, {}), mustReconnect],
+  ]) {
+    oura.answers.personal_info = answer;
+    assert.deepEqual(await status(), expected);
+    assert.equal((await history())[today()].steps, 6400);
+    oura.answers.personal_info = () => json(500, {}); // says nothing about it
+    assert.deepEqual(await status(), expected);
+    oura.answers = {};
+    assert.deepEqual(await status(), fine);
+  }
+  // Also when the steps fail for a passing reason.
+  oura.answers = { personal_info: refused('Forbidden'), daily_activity: () => json(500, {}) };
+  assert.deepEqual(await status(), lapsed);
 });
 
 test('an outage, a rate limit or a wrong FitApp setting doesn\'t ask to reconnect', async () => {
@@ -517,5 +650,5 @@ test('nothing Oura sends or FitApp uses to connect ends up in the logs', async (
     levels.forEach((l, i) => { console[l] = original[i]; });
   }
   assert.match(out, /connected Oura/);
-  assert.doesNotMatch(out, /ou-access|ou-refresh|oura-secret|good-code|wrong-code|person-id|81\.5/);
+  assert.doesNotMatch(out, /ou-access|ou-refresh|oura-secret|good-code|wrong-code|person-id|81\.5|179\.7/);
 });
