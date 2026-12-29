@@ -22,6 +22,7 @@ const TOKENS = {
   fitbitAccessToken: 'plain-fb-access', fitbitRefreshToken: 'plain-fb-refresh',
   googleHealthAccessToken: 'plain-gh-access', googleHealthRefreshToken: 'plain-gh-refresh',
   whoopAccessToken: 'plain-wh-access', whoopRefreshToken: 'plain-wh-refresh',
+  ouraAccessToken: 'plain-ou-access', ouraRefreshToken: 'plain-ou-refresh',
 };
 const FIELDS = Object.keys(TOKENS);
 const KEY = process.env.TOKEN_ENCRYPTION_KEY;
@@ -339,12 +340,12 @@ test('migration: the dry run counts and changes nothing, --apply encrypts, twice
   const before = [await raw(), await raw('u2'), await raw('u3')];
 
   const dry = await migrate();
-  assert.deepEqual([dry.users, dry.plain, dry.encrypted], [2, 9, 0]);
+  assert.deepEqual([dry.users, dry.plain, dry.encrypted], [2, 11, 0]);
   assert.match(dry.text, /Dry run/);
   assert.deepEqual([await raw(), await raw('u2'), await raw('u3')], before);
 
   const run = await migrate({ apply: true });
-  assert.deepEqual([run.users, run.plain, run.encrypted], [2, 9, 9]);
+  assert.deepEqual([run.users, run.plain, run.encrypted], [2, 11, 11]);
   for (const text of [dry.text, run.text]) assert.ok(!/plain-|enc:|u1|u2/.test(text), text);
   await assertStored(TOKENS);
   await assertStored({ whoopAccessToken: 'plain-2' }, 'u2');

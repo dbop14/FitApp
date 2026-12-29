@@ -5,7 +5,7 @@
 //
 // One exception: legacy sources that are shutting down (fitbit: gone since
 // 2026-10-30; google-fit: ends 2026), and people with no source yet, may move once
-// to google-health or whoop. The lock then moves with them, and the days already
+// to google-health, whoop or oura. The lock then moves with them, and the days already
 // scored keep the numbers they were scored on.
 
 const ChallengeParticipant = require('../../models/ChallengeParticipant');
@@ -16,10 +16,10 @@ const { getHealthSourceName, todayYmd } = require('./index');
 const { startOfDay, challengeDay, isPastOfficialAt } = require('../scoring/officialResult');
 
 // The one-time move. A current source has no entry, so it can't move again.
-const CURRENT_SOURCES = ['google-health', 'whoop'];
+const CURRENT_SOURCES = ['google-health', 'whoop', 'oura'];
 const UPGRADES = { fitbit: CURRENT_SOURCES, 'google-fit': CURRENT_SOURCES, none: CURRENT_SOURCES };
 
-const LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', none: 'no source' };
+const LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', oura: 'Oura', none: 'no source' };
 const sourceLabel = (s) => LABELS[s] || s;
 
 // v2 challenges this user is locked into whose result is not official yet, including

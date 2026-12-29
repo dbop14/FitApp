@@ -104,7 +104,42 @@ function whoopClient() {
   };
 }
 
+// --- Oura (behind OURA_ENABLED) -----------------------------------------------
+// https://cloud.ouraring.com/docs/authentication. Compare these URLs with the ones Oura
+// shows for the registered app: its servers also list a newer set under /v2/oauth.
+
+const OURA_API_BASE = 'https://api.ouraring.com/v2/usercollection';
+const OURA_AUTH_URL = 'https://cloud.ouraring.com/oauth/authorize';
+const OURA_TOKEN_URL = 'https://api.ouraring.com/oauth/token';
+const OURA_REVOKE_URL = 'https://api.ouraring.com/oauth/revoke';
+// Always send these: with no scope, Oura asks the User for everything. `daily` also opens
+// sleep and readiness, which FitApp never reads.
+const OURA_SCOPES = ['personal', 'daily', 'workout', 'heartrate'];
+// Oura may refuse requests without one. Names the app only, no contact details.
+const OURA_USER_AGENT = 'FitApp/1.0';
+
+function isOuraEnabled() {
+  return String(process.env.OURA_ENABLED || '').toLowerCase() === 'true';
+}
+
+function ouraClient() {
+  return {
+    clientId: process.env.OURA_CLIENT_ID,
+    clientSecret: process.env.OURA_CLIENT_SECRET,
+    redirectUri: process.env.OURA_REDIRECT_URI
+      || (process.env.GOOGLE_REDIRECT_URI || '').replace('/api/auth/google/callback', '/api/auth/oura/callback'),
+  };
+}
+
 module.exports = {
+  OURA_API_BASE,
+  OURA_AUTH_URL,
+  OURA_TOKEN_URL,
+  OURA_REVOKE_URL,
+  OURA_SCOPES,
+  OURA_USER_AGENT,
+  isOuraEnabled,
+  ouraClient,
   WHOOP_API_BASE,
   WHOOP_AUTH_URL,
   WHOOP_TOKEN_URL,
