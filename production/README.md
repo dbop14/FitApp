@@ -248,13 +248,91 @@ If you see "OAuth client was deleted" or CORS errors:
 
 ## Backup
 
-Before major updates, backup your data:
+Optional, and off until you switch it on. The `backup` container then makes an encrypted backup every night at 03:30 with [restic](https://restic.net) and removes old ones. Each backup holds:
+
+- the FitApp database
+- the Synapse (chat) database
+- uploaded photos
+- Synapse's own files, including its signing key and passwords
+
+### Switch it on
+
+1. Add these to `.env`:
+
+   ```bash
+   COMPOSE_PROFILES=backup
+   # best on another disk or machine than FitApp
+   BACKUP_PATH=/path/to/a/folder
+   # create one with: openssl rand -base64 32
+   RESTIC_PASSWORD=
+   # after how many days a backup is deleted
+   BACKUP_KEEP_DAYS=
+   ```
+
+2. **Save `RESTIC_PASSWORD` and `TOKEN_ENCRYPTION_KEY` in a password manager.** Neither is in the backup. Without the password, no backup can be opened. Without the key, everyone has to reconnect their Data Source after a restore.
+3. Build the image, create the backup repository once, and start:
+
+   ```bash
+   docker compose build backup
+   docker compose run --rm backup init
+   docker compose up -d backup
+   ```
+
+   It makes the first backup straight away. Follow it with `docker logs -f fitapp-prod-backup`.
+4. Try a restore on another machine before you rely on it.
+
+To save to the cloud instead of a folder, set `RESTIC_REPOSITORY` in `.env` to [any location restic supports](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html), and put its credentials in `production/backup.env`.
+
+### Check that it works
+
+`docker ps` shows `fitapp-prod-backup` as `unhealthy` about a minute after a backup fails, or when none has succeeded for 26 hours. If the very first backup fails, that takes 10 minutes. To get a message, create a check at a service such as [healthchecks.io](https://healthchecks.io) and set its address as `BACKUP_PING_URL`. FitApp calls it after every good backup, and the service warns you when a call doesn't come.
 
 ```bash
-# Backup database
-docker exec fitapp-prod-db mongodump --out /data/backup
-
-# Backup volumes
-docker run --rm -v fitapp_mongo_data_prod:/data -v $(pwd):/backup alpine tar czf /backup/mongo_backup.tar.gz /data
+docker exec fitapp-prod-backup backup list   # show the backups
+docker exec fitapp-prod-backup backup run    # back up now, for example before an update
 ```
 
+### How long data is kept
+
+A backup is deleted before it is `BACKUP_KEEP_DAYS` days old, also when newer backups fail. There are two exceptions: the latest backup always stays, and nothing is deleted while the container isn't running.
+
+- **If something else copies the backup folder,** its retention comes on top. With 14 days here and 14 days of versions there, deleted data can exist for 28 days.
+- The privacy policy tells Users how long backups are kept. Make sure that what it says covers every copy, including backups you made by hand.
+
+### Restore
+
+A restore only writes into an empty FitApp, and stops without changing anything if it finds data.
+
+**On a new server:** copy your `.env`, with the same `RESTIC_PASSWORD` and `TOKEN_ENCRYPTION_KEY`. If you use `backup.env`, copy that too. Make the backup folder available at `BACKUP_PATH`. Then:
+
+```bash
+docker network create fitapp   # if it doesn't exist yet
+docker compose up -d --wait mongoosedb synapse-postgres
+docker exec fitapp-prod-db mongo --quiet --eval "rs.initiate({_id:'rs0',members:[{_id:0,host:'mongoosedb:27017'}]})"
+docker compose build restore
+docker compose run --rm restore
+docker compose up -d
+```
+
+**On the same server,** first stop FitApp, then delete what is there. **This can't be undone:** make sure `backup list` shows the backup you need.
+
+```bash
+docker compose stop backend fitness-bot synapse frontend backup
+docker exec fitapp-prod-db mongo fitapp --quiet --eval "db.dropDatabase()"
+docker exec fitapp-prod-synapse-postgres sh -c 'dropdb -U "$POSTGRES_USER" "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" --template=template0 --encoding=UTF8 --locale=C "$POSTGRES_DB"'
+docker compose build restore
+docker compose run --rm --entrypoint find restore /data/uploads /data/synapse -mindepth 1 -delete
+docker compose run --rm restore
+docker compose up -d
+```
+
+To restore an older backup, take its ID from `backup list` and replace the restore line with `docker compose run --rm restore restore <ID>`.
+
+**After any restore:**
+
+- Data that Users deleted after that backup is back. Ask them to delete it again, or do it for them.
+- Some Users may have to reconnect their Data Source, because WHOOP and Oura replace their tokens regularly.
+
+### Test the backup script
+
+`production/backup/test.sh` backs up made-up data, restores it and compares, with its own temporary servers. The tools it needs are listed at the top of the file.

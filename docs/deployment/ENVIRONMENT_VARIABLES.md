@@ -49,6 +49,7 @@ This document helps ensure all required environment variables are configured for
 - `MATRIX_HOMESERVER_URL` - Defaults to `http://synapse:8008`
 - `MATRIX_SERVER_NAME` - Defaults to `fitapp.local`
 - `NODE_ENV` - Set automatically by docker-compose
+- `COMPOSE_PROFILES=backup`, `BACKUP_PATH`, `RESTIC_PASSWORD`, `BACKUP_KEEP_DAYS`, `RESTIC_REPOSITORY`, `BACKUP_PING_URL` - Nightly backups, production only (see "Backup" in `production/README.md`)
 - `FITBIT_CLIENT_ID` - Optional, only needed if using Fitbit data source
 - `FITBIT_CLIENT_SECRET` - Optional, only needed if using Fitbit data source
 - `FITBIT_REDIRECT_URI` - Optional, only needed if using Fitbit data source

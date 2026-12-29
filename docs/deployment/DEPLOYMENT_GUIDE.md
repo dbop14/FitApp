@@ -244,7 +244,7 @@ Once both are deployed, you can:
 2. **Test development** - Verify development environment works
 3. **Configure Google OAuth** - Add dev redirect URI if needed
 4. **Monitor logs** - Check both environments are running smoothly
-5. **Set up backups** - Consider backing up database volumes
+5. **Set up backups** - See "Backup" in `production/README.md`
 
 ---
 

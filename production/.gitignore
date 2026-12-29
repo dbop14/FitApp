@@ -1,6 +1,10 @@
 # Environment files
 .env
 .env.local
+backup.env
+
+# Backups
+backups/
 
 # Logs
 *.log
