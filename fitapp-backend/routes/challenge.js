@@ -8,6 +8,7 @@ const ChallengeParticipant = require('../models/ChallengeParticipant');
 const ChatMessage = require('../models/ChatMessage');
 const SourceLock = require('../models/SourceLock');
 const FitnessHistory = require('../models/FitnessHistory');
+const { TYPED_WEIGHT } = require('../services/health/dayOrigins');
 const User = require('../models/User');
 const requireSelf = require('../middleware/requireSelf');
 const { requireParticipant, requireChallengeAdmin } = require('../middleware/challengeAccess');
@@ -20,6 +21,7 @@ const deleteChallenge = require('../services/deleteChallenge');
 const { sourceToLock } = require('../services/health/sourceLock');
 const { savePhoto } = require('../middleware/upload');
 const { limitCodeGuesses } = require('../middleware/codeGuessLimit');
+const { leaderboardFor } = require('../services/scoring/leaderboard');
 
 // Matrix client for creating rooms - will be authenticated on first use
 let matrixClient = null;
@@ -384,13 +386,16 @@ router.get('/:challengeId/participant/:userId', requireParticipant, async (req, 
   try {
     const { challengeId, userId } = req.params;
     
+    // Points and percentage are the leaderboard's, so they come from the same weights.
+    const row = (await leaderboardFor(req.user, req.challenge)).find((r) => r.userId === userId);
+
     // Find the participant record
     const participant = await ChallengeParticipant.findOne({ 
       challengeId: challengeId, 
       userId: userId 
     });
     
-    if (!participant) {
+    if (!participant || !row) {
       return res.status(404).json({ error: 'Participant not found in this challenge' });
     }
     
@@ -417,7 +422,7 @@ router.get('/:challengeId/participant/:userId', requireParticipant, async (req, 
     const manualEntryToday = await FitnessHistory.findOne({
       userId: userId,
       date: normalizedDate,
-      source: 'manual'
+      ...TYPED_WEIGHT
     });
     
     // Determine the most recent weight: 
@@ -447,11 +452,15 @@ router.get('/:challengeId/participant/:userId', requireParticipant, async (req, 
         _id: participant._id,
         challengeId: participant.challengeId,
         userId: participant.userId,
-        startingWeight: participant.startingWeight,
-        lastWeight: lastWeight, // Use startingWeight if lastWeight is null
-        points: participant.points,
+        // Actual weights go only to the User they belong to (docs/adr/0004).
+        ...(userId === req.user.googleId && {
+          startingWeight: participant.startingWeight,
+          lastWeight: lastWeight, // Use startingWeight if lastWeight is null
+        }),
+        points: row.points,
         stepGoalPoints: participant.stepGoalPoints || 0,
-        weightLossPoints: participant.weightLossPoints || 0,
+        weightLossPoints: row.weightLossPoints,
+        weightLossPercentage: row.weightLossPercentage,
         stepGoalDaysAchieved: participant.stepGoalDaysAchieved || 0,
         lastStepDate: participant.lastStepDate,
         lastStepCount: participant.lastStepCount
@@ -647,24 +656,13 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
     // Store historical weight data for the specified date (manual entry)
     // Use the 'today' variable which may be from user's local date or server date
     const historyDate = FitnessHistory.normalizeDate(today);
-    
-    
-    // Check if there's an existing entry for a different date that should be moved
-    // This handles the case where the user wants to correct the date of a previous entry
-    const existingEntryForDate = await FitnessHistory.findOne({
-      userId: userId,
-      date: historyDate,
-      source: 'manual'
-    });
-    
-    // If there's already a manual entry for this date, update it
-    // Otherwise, create a new entry (upsert will handle this)
-    const savedEntry = await FitnessHistory.findOneAndUpdate(
+    // The day's steps keep their own origin
+    await FitnessHistory.findOneAndUpdate(
       { userId: userId, date: historyDate },
       {
         $set: {
           weight: weightValue,
-          source: 'manual',
+          weightSource: 'manual',
           updatedAt: new Date()
         },
         $setOnInsert: {

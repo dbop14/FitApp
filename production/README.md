@@ -28,6 +28,7 @@ This directory contains the production environment setup for FitApp. The product
 2. **Edit `.env` file:**
    Edit `.env` and fill in your **production** values:
    - Bot password
+   - `TOKEN_ENCRYPTION_KEY` (see [Token encryption key](#token-encryption-key))
    - Google OAuth credentials (production)
    - VAPID keys
    - Production URLs
@@ -95,6 +96,7 @@ Production uses different ports to avoid conflicts with development:
 
 **Critical variables (must be set in `.env` file):**
 - `BOT_PASSWORD` - Must be set
+- `TOKEN_ENCRYPTION_KEY` - Encrypts stored connection tokens (see below)
 - `GOOGLE_CLIENT_ID` - Production OAuth client ID
 - `GOOGLE_CLIENT_SECRET` - Production OAuth secret
 - `GOOGLE_REDIRECT_URI` - Production callback URL (e.g., `https://fitapp.herringm.com/api/auth/google/callback`)
@@ -102,6 +104,24 @@ Production uses different ports to avoid conflicts with development:
 - `VITE_API_URL` - Production API URL (e.g., `https://fitappbackend.herringm.com`)
 
 **⚠️ Important:** If you get "OAuth client was deleted" errors, update your `.env` file with the new client ID above and rebuild containers.
+
+### Token encryption key
+
+The access and refresh tokens of connected Data Sources are encrypted in MongoDB with `TOKEN_ENCRYPTION_KEY`. The backend refuses to start without a valid key.
+
+- **Create it once:** `openssl rand -base64 32`, then put the result in `.env` or Portainer's stack environment.
+- **Keep a copy in a password manager**, away from the database and its backups. Anyone with both the key and a backup can read the tokens, so never put them in the same place.
+- **If the key is lost or replaced,** everyone has to reconnect their Data Source. Stored tokens can't be recovered, but no health data, Challenges or points are lost: only the tokens are encrypted. Set a new key, restart the backend, and Users are asked to reconnect.
+- **Tokens stored before encryption** keep working. To encrypt them, back up MongoDB and run this once after deploying:
+
+  ```bash
+  docker exec fitapp-prod-backend node scripts/encryptTokens.js          # counts them, changes nothing
+  docker exec fitapp-prod-backend node scripts/encryptTokens.js --apply  # encrypts them
+  ```
+
+  It is safe to run twice, and while the app is running.
+- **Backups made before that still contain readable tokens.** Delete them once you no longer need them.
+- **Rolling back** to a version without encryption: it can't read encrypted tokens, so syncing stops until Users reconnect or you deploy the newer version again. Keep the key. After deploying the newer version again, rerun the script above.
 
 ## iOS Push Notifications (PWA)
 
@@ -223,7 +243,7 @@ If you see "OAuth client was deleted" or CORS errors:
 
 - **Never commit `.env` file** - It contains sensitive credentials
 - **Use strong passwords** - Especially for bot and database
-- **Keep secrets secure** - Rotate keys regularly
+- **Keep secrets secure** - Rotate keys regularly, except `TOKEN_ENCRYPTION_KEY`: a new one means everyone reconnects
 - **Monitor logs** - Check for unauthorized access
 
 ## Backup

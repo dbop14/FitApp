@@ -10,6 +10,8 @@ const { broadcastUserUpdate } = require('./realtime');
 const { ensureValidGoogleTokens } = require('../utils/googleAuth');
 const { fetchFitbitData, syncFitbitHistory } = require('../services/fitbitService');
 const { kgToLbs } = require('../utils/weightConversion');
+const { hasTypedWeight, TYPED_WEIGHT, syncedDay, uploadedWeightSource } = require('../services/health/dayOrigins');
+const { storing, hasDeleted, refuseDeleted } = require('../services/health/legacyStorage');
 
 // Everything here is the signed-in user's own data. Only the bot may act for someone else.
 const notYours = (res) => res.status(403).json({ error: 'Not allowed for this user' });
@@ -22,25 +24,37 @@ router.param('googleId', (req, res, next, googleId) => (
   req.user.isBot || googleId === req.user.googleId ? next() : notYours(res)
 ));
 
+// The bot may sync anyone but needs nobody's weight, so its replies carry none (docs/adr/0004).
+const WEIGHT_FIELDS = ['weight', 'profileWeightLbs'];
+router.use((req, res, next) => {
+  if (!req.user.isBot) return next();
+  const send = res.json.bind(res);
+  res.json = (body) => send(JSON.parse(JSON.stringify(body, (key, value) => (WEIGHT_FIELDS.includes(key) ? undefined : value))));
+  next();
+});
+
 // POST /api/user/userdata - upsert user fitness data
-router.post('/userdata', async (req, res) => {
+router.post('/userdata', (req, res) => storing(async (startStoring) => {
   // Writes steps and weight: the signed-in user's own data only (the bot may sync anyone).
   if (!req.user.isBot && (!req.body || req.body.googleId !== req.user.googleId)) {
     return res.status(403).json({ error: 'Not allowed for this user' });
   }
-  const { googleId, name, email, picture, steps, weight, challengeIds, date } = req.body;
+  const { googleId, name, email, picture, steps, challengeIds, date } = req.body;
+  let { weight } = req.body;
   if (!googleId) {
     return res.status(400).json({ error: 'Missing googleId' });
   }
-  // Server-synced sources are the authority for steps; ignore browser-pushed Google Fit data.
-  if (steps !== undefined) {
-    const owner = await User.findOne({ googleId }).select('dataSource oauthType').lean();
-    if (owner && ['google-health', 'whoop', 'none', 'fitbit'].includes(owner.dataSource)) {
-      return res.status(409).json({ error: `Steps for this user come from ${owner.dataSource}`, ignored: true });
-    }
-  }
-  
+
   try {
+    await startStoring(googleId, 'google-fit'); // the browser reads Google Fit
+    // Server-synced sources are the authority for steps; ignore browser-pushed Google Fit data.
+    if (steps !== undefined) {
+      const owner = await User.findOne({ googleId }).select('dataSource oauthType').lean();
+      if (owner && ['google-health', 'whoop', 'none', 'fitbit'].includes(owner.dataSource)) {
+        return res.status(409).json({ error: `Steps for this user come from ${owner.dataSource}`, ignored: true });
+      }
+    }
+
     // Check if user already exists to preserve custom profile picture
     const existingUser = await User.findOne({ googleId });
     
@@ -51,6 +65,9 @@ router.post('/userdata', async (req, res) => {
     // Check if this is today's data or historical data
     const today = FitnessHistory.normalizeDate(new Date());
     const isToday = targetDate.getTime() === today.getTime();
+    const existing = await FitnessHistory.findOne({ userId: googleId, date: targetDate }).lean();
+    // A weight typed for this day wins over the uploaded one
+    if (hasTypedWeight(existing)) weight = isToday ? existing.weight : undefined;
     
     // Only update user's current steps/weight if this is today's data
     // Historical data should only update FitnessHistory, not the user's current state
@@ -98,7 +115,6 @@ router.post('/userdata', async (req, res) => {
     let stepsToSave = steps || 0;
     let weightToSave = weight ?? null;
     if (!isToday) {
-      const existing = await FitnessHistory.findOne({ userId: googleId, date: targetDate });
       if (existing) {
         if (existing.steps > stepsToSave) {
           stepsToSave = existing.steps;
@@ -113,19 +129,16 @@ router.post('/userdata', async (req, res) => {
       }
     }
     
+    // The browser reads Google Fit. Steps kept from before keep their origin.
+    const keepsSteps = !isToday && existing && stepsToSave === existing.steps;
     await FitnessHistory.findOneAndUpdate(
       { userId: googleId, date: targetDate },
-      {
-        $set: {
-          steps: stepsToSave,
-          weight: weightToSave,
-          source: 'sync',
-          updatedAt: new Date()
-        },
-        $setOnInsert: {
-          createdAt: new Date()
-        }
-      },
+      syncedDay(existing, {
+        steps: steps === undefined || keepsSteps ? undefined : stepsToSave,
+        stepsSource: 'google-fit',
+        weight: weightToSave,
+        weightSource: weightToSave > 0 ? await uploadedWeightSource(googleId, targetDate, existing, weightToSave, existingUser?.weight) : undefined
+      }),
       { upsert: true }
     );
     console.log(`✅ Stored fitness history for ${redactEmail(email)} on ${dateStr}: steps=${stepsToSave}, weight=${weightToSave ?? 'null'}`);
@@ -343,13 +356,14 @@ router.post('/userdata', async (req, res) => {
     
     res.json({ user, pointsUpdates });
   } catch (err) {
+    if (err.code === 'source_deleted') return refuseDeleted(res);
     console.error('Points logic error:', err);
     res.status(500).json({ error: 'Failed to upsert user data or calculate points', details: err.message });
   }
-});
+}));
 
 // GET /api/user/userdata?googleId=... - get stored user data, optionally sync from Google Fit or Fitbit
-router.get('/userdata', async (req, res) => {
+router.get('/userdata', (req, res) => storing(async (startStoring) => {
   console.log(`📥 GET /api/user/userdata - googleId: ${req.query.googleId}`);
   const { googleId } = req.query;
   if (!googleId) return res.status(400).json({ error: 'Missing googleId' });
@@ -372,6 +386,7 @@ router.get('/userdata', async (req, res) => {
           await health.syncHealthHistory(user);
         } catch (err) {
           console.error(`❌ ${dataSource} sync failed for user ${user.googleId}: ${err.message}`);
+          user = (await User.findOne({ googleId })) || user; // its data may have been deleted meanwhile
         }
       }
       return res.json({
@@ -440,43 +455,40 @@ router.get('/userdata', async (req, res) => {
         
         const fitbitData = await fetchFitbitData(user, start, now);
         console.log(`📊 [DEBUG] Fitbit userdata fitbitData.weight=${fitbitData?.weight} (type: ${typeof fitbitData?.weight})`);
-        // Update user with Fitbit data
-        // If API call failed (rate limit, etc.), preserve stored steps instead of overwriting with 0
         const previousSteps = user.steps;
         const previousWeight = user.weight;
+        await storing(async (startStoring) => {
+          await startStoring(googleId, 'fitbit');
+          // A weight typed today wins over Fitbit's
+          const today = FitnessHistory.normalizeDate(new Date());
+          const storedToday = await FitnessHistory.findOne({ userId: googleId, date: today }).lean();
+          if (hasTypedWeight(storedToday)) fitbitData.weight = storedToday.weight;
+          // Update user with Fitbit data
+          // If API call failed (rate limit, etc.), preserve stored steps instead of overwriting with 0
+          // Only update steps if API call succeeded OR if we got valid data (> 0)
+          // If API failed and returned 0, preserve existing stored steps
+          if (fitbitData.stepsFetchFailed && fitbitData.steps === 0 && user.steps > 0) {
+            // API call failed, preserve stored steps
+            console.log(`⚠️ Fitbit API failed, preserving stored steps: ${user.steps}`);
+          } else {
+            // API call succeeded or returned valid data, use it
+            user.steps = fitbitData.steps || 0;
+          }
+          if (fitbitData.weight !== null && fitbitData.weight !== undefined) {
+            user.weight = fitbitData.weight;
+          }
+          user.lastSync = new Date();
+          await user.save();
         
-        // Only update steps if API call succeeded OR if we got valid data (> 0)
-        // If API failed and returned 0, preserve existing stored steps
-        if (fitbitData.stepsFetchFailed && fitbitData.steps === 0 && user.steps > 0) {
-          // API call failed, preserve stored steps
-          console.log(`⚠️ Fitbit API failed, preserving stored steps: ${user.steps}`);
-        } else {
-          // API call succeeded or returned valid data, use it
-          user.steps = fitbitData.steps || 0;
-        }
-        if (fitbitData.weight !== null && fitbitData.weight !== undefined) {
-          user.weight = fitbitData.weight;
-        }
-        user.lastSync = new Date();
-        await user.save();
-        
-        // Store today's data in history
-        const today = FitnessHistory.normalizeDate(new Date());
-        await FitnessHistory.findOneAndUpdate(
-          { userId: googleId, date: today },
-          {
-            $set: {
-              steps: fitbitData.steps || 0,
-              weight: fitbitData.weight || null,
-              source: 'fitbit',
-              updatedAt: new Date()
-            },
-            $setOnInsert: {
-              createdAt: new Date()
-            }
-          },
-          { upsert: true }
-        );
+          // Store today's data in history
+          await FitnessHistory.findOneAndUpdate(
+            { userId: googleId, date: today },
+            syncedDay(storedToday, {
+              steps: fitbitData.steps || 0, stepsSource: 'fitbit', weight: fitbitData.weight || null, weightSource: 'fitbit'
+            }),
+            { upsert: true }
+          );
+        }); // the next sync takes its own turn
         
         // Sync historical data - sync last 30 days to populate history properly
         // This ensures StepsHistory has data to display
@@ -491,6 +503,8 @@ router.get('/userdata', async (req, res) => {
           console.error('⚠️ Error syncing Fitbit history:', historyError);
           // Don't fail the request if history sync fails
         }
+        const current = await User.findOne({ googleId });
+        if (hasDeleted(current, 'fitbit')) user = current; // deleted during the history sync
         
         // Broadcast update if data changed
         const didStepsChange = user.steps !== previousSteps;
@@ -513,7 +527,8 @@ router.get('/userdata', async (req, res) => {
         };
         return res.json(responseData);
       } catch (fitbitError) {
-        console.error('❌ Failed to fetch Fitbit data:', fitbitError);
+        console.error('❌ Failed to fetch Fitbit data:', fitbitError.message);
+        user = (await User.findOne({ googleId })) || user; // its data may have been deleted meanwhile
         
         // Check if this is a rate limit error (429)
         const isRateLimit = fitbitError.message && (
@@ -580,7 +595,8 @@ router.get('/userdata', async (req, res) => {
         console.log(`🔑 Token refreshed proactively for ${redactEmail(user.email)}`);
       }
     } catch (tokenError) {
-      console.error('❌ Token validation/refresh failed:', tokenError);
+      console.error('❌ Token validation/refresh failed:', tokenError.message);
+      user = (await User.findOne({ googleId })) || user; // its data may have been deleted meanwhile
       // If token refresh fails, return stored data instead of error
       return res.json({ 
         steps: user.steps || 0, 
@@ -628,6 +644,7 @@ router.get('/userdata', async (req, res) => {
     if (!response.ok) {
       const errorText = await response.text();
       console.error(`❌ Google Fit API error: ${response.status} - ${errorText}`);
+      user = (await User.findOne({ googleId })) || user; // its data may have been deleted meanwhile
       // Return stored data instead of overwriting with 0
       return res.json({ 
         steps: user.steps || 0, 
@@ -641,6 +658,8 @@ router.get('/userdata', async (req, res) => {
     }
     
     const data = await response.json();
+
+    await startStoring(googleId, 'google-fit');
 
     // Store historical data for each day in the response
     let todaySteps = 0;
@@ -755,17 +774,13 @@ router.get('/userdata', async (req, res) => {
           if (shouldUpdate) {
             await FitnessHistory.findOneAndUpdate(
               { userId: googleId, date: bucketDate },
-              {
-                $set: {
-                  steps: stepsToSave,
-                  weight: weight || existingEntry?.weight || null, // Preserve existing weight if new is null
-                  source: 'google-fit',
-                  updatedAt: new Date()
-                },
-                $setOnInsert: {
-                  createdAt: new Date()
-                }
-              },
+              syncedDay(existingEntry, {
+                // Steps and weight kept from before keep their origin
+                steps: existingEntry && stepsToSave === existingEntry.steps && stepsToSave !== steps ? undefined : stepsToSave,
+                stepsSource: 'google-fit',
+                weight: weight || undefined,
+                weightSource: 'google-fit'
+              }),
               { upsert: true }
             );
           }
@@ -847,6 +862,11 @@ router.get('/userdata', async (req, res) => {
       ? (stepsFromGoogleFit > 0 || user.steps === 0 ? stepsFromGoogleFit : user.steps)
       : (user.steps || 0);
 
+    // A weight typed today wins over Google Fit's
+    const today = FitnessHistory.normalizeDate(new Date());
+    const storedToday = await FitnessHistory.findOne({ userId: googleId, date: today }).lean();
+    if (hasTypedWeight(storedToday)) weight = storedToday.weight;
+
     // Preserve previous values so we can decide whether to broadcast later
     const previousSteps = user.steps;
     const previousWeight = user.weight;
@@ -862,19 +882,16 @@ router.get('/userdata', async (req, res) => {
 
     // Store historical data for today - use stepsFromGoogleFit (not the preserved user.steps)
     // This ensures history reflects what Google Fit actually returned, even if it's 0
-    const today = FitnessHistory.normalizeDate(new Date());
     await FitnessHistory.findOneAndUpdate(
       { userId: googleId, date: today },
-      {
-        $set: {
-          steps: stepsFromGoogleFit || 0,
-          // `weight` is already converted to lbs above when extracted from buckets,
-          // so don't convert again — just store the value if present
-          weight: (weight !== null && weight !== undefined) ? weight : null,
-          source: 'google-fit',
-          updatedAt: new Date()
-        }
-      },
+      syncedDay(storedToday, {
+        steps: stepsFromGoogleFit || 0,
+        stepsSource: 'google-fit',
+        // `weight` is already converted to lbs above when extracted from buckets,
+        // so don't convert again — just store the value if present
+        weight: (weight !== null && weight !== undefined) ? weight : null,
+        weightSource: 'google-fit'
+      }),
       { upsert: true }
     );
     console.log(`📊 Stored Google Fit history for ${redactEmail(user.email)} on ${today.toISOString()}: steps=${stepsFromGoogleFit}, weight=${(weight !== null && weight !== undefined) ? weight : null} (user.steps preserved as ${steps})`);
@@ -906,14 +923,14 @@ router.get('/userdata', async (req, res) => {
     };
     res.json(responseData);
   } catch (err) {
-    console.error('Failed to fetch Google Fit data:', err);
+    console.error('Failed to fetch Google Fit data:', err.message);
     // If Google Fit fetch fails, return stored data instead of error
     // This ensures the frontend always gets data even if sync fails
-    // Try to fetch user again if not already available
+    // Fetch user again: its data may have been deleted meanwhile
     let userForError = user;
-    if (!userForError && googleId) {
+    if (googleId) {
       try {
-        userForError = await User.findOne({ googleId });
+        userForError = (await User.findOne({ googleId })) || user;
       } catch (dbErr) {
         console.error('Failed to fetch user in error handler:', dbErr.message);
       }
@@ -933,7 +950,7 @@ router.get('/userdata', async (req, res) => {
       res.status(500).json({ error: 'Failed to fetch user data', details: err.message });
     }
   }
-});
+}));
 
 // PUT /api/user/profile - update user profile (name and picture)
 router.put('/profile', async (req, res) => {
@@ -1093,6 +1110,7 @@ router.get('/datasource', async (req, res) => {
     res.json({
       dataSource: user.dataSource || 'google-fit',
       googleFitConnected: !!user.accessToken,
+      googleFitDeleted: hasDeleted(user, 'google-fit'), // nothing syncs from it any more
       fitbitConnected: !!user.fitbitAccessToken,
       googleHealthEnabled: isGoogleHealthEnabled(),
       googleHealthConnected: !!user.googleHealthRefreshToken,
@@ -1100,6 +1118,8 @@ router.get('/datasource', async (req, res) => {
       whoopEnabled: isWhoopEnabled(),
       whoopConnected: !!user.whoopRefreshToken,
       whoopConnectedAt: user.whoopConnectedAt || null,
+      // Sources with a "Delete my data" button
+      sourcesWithData: await require('../services/health/deleteSourceData').sourcesWithData(user),
       sourceLocks: await require('../services/health/sourceLock').getActiveLocks(user.googleId),
       oauthType: user.oauthType || null,
       needsReconnect: health.needsReconnect(user),
@@ -1184,8 +1204,8 @@ router.get('/fitness-history/:googleId', async (req, res) => {
     entriesByDate.forEach((entries, dateKey) => {
       // Sort entries: manual with weight first, then any with weight, then by updatedAt
       entries.sort((a, b) => {
-        const aIsManual = a.source === 'manual' && a.weight !== null;
-        const bIsManual = b.source === 'manual' && b.weight !== null;
+        const aIsManual = hasTypedWeight(a);
+        const bIsManual = hasTypedWeight(b);
         if (aIsManual && !bIsManual) return -1;
         if (!aIsManual && bIsManual) return 1;
         
@@ -1207,11 +1227,12 @@ router.get('/fitness-history/:googleId', async (req, res) => {
     const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
     const recentManualEntries = await FitnessHistory.find({
       userId: googleId,
-      source: 'manual',
-      weight: { $ne: null },
-      $or: [
-        { createdAt: { $gte: twoDaysAgo } },
-        { updatedAt: { $gte: twoDaysAgo } }
+      $and: [
+        TYPED_WEIGHT,
+        { $or: [
+          { createdAt: { $gte: twoDaysAgo } },
+          { updatedAt: { $gte: twoDaysAgo } }
+        ] }
       ]
     }).sort({ updatedAt: -1 }); // Get most recent first
     
@@ -1250,8 +1271,8 @@ router.get('/fitness-history/:googleId', async (req, res) => {
     entriesByDate.forEach((entries, dateKey) => {
       // Sort entries: manual with weight first, then any with weight, then by updatedAt
       entries.sort((a, b) => {
-        const aIsManual = a.source === 'manual' && a.weight !== null && a.weight !== undefined;
-        const bIsManual = b.source === 'manual' && b.weight !== null && b.weight !== undefined;
+        const aIsManual = hasTypedWeight(a);
+        const bIsManual = hasTypedWeight(b);
         if (aIsManual && !bIsManual) return -1;
         if (!aIsManual && bIsManual) return 1;
         

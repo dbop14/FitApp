@@ -58,7 +58,7 @@ const PrivacyPolicy = () => {
           </ul>
           <p className="mt-4">
             Users who connected Google Fit before it was retired keep syncing steps and weight through the Google Fit scopes they already granted
-            (<code className="rounded bg-surface-3 px-1.5 py-0.5">fitness.activity.read</code>, <code className="rounded bg-surface-3 px-1.5 py-0.5">fitness.body.read</code>) until they switch to Google Health or WHOOP.
+            (<code className="rounded bg-surface-3 px-1.5 py-0.5">fitness.activity.read</code>, <code className="rounded bg-surface-3 px-1.5 py-0.5">fitness.body.read</code>) until they switch to Google Health or WHOOP, or delete their Google Fit data.
           </p>
 
           <h3 className="text-lg font-semibold text-ink mt-6 mb-2">2.3 Authentication Tokens</h3>
@@ -109,7 +109,7 @@ const PrivacyPolicy = () => {
           <p>When you join a challenge, the following information is visible to other participants in that challenge:</p>
           <ul className="list-disc pl-6 space-y-2">
             <li>Your name and profile picture</li>
-            <li>Your step count and weight (as part of the challenge)</li>
+            <li>Your step count and the percentage of weight you have lost, never your actual weight</li>
             <li>Your progress, points, and ranking on the challenge leaderboard</li>
             <li>Messages you send in the challenge chat room</li>
           </ul>
@@ -148,11 +148,11 @@ const PrivacyPolicy = () => {
           <p>We retain your information for as long as necessary to provide our services and fulfill the purposes described in this policy:</p>
           <ul className="list-disc pl-6 space-y-2">
             <li><strong>Account Data:</strong> Retained while your account is active and for a reasonable period after account deletion</li>
-            <li><strong>Fitness History:</strong> Retained to provide historical progress tracking</li>
+            <li><strong>Fitness History:</strong> Retained to provide historical progress tracking, until you delete it</li>
             <li><strong>Challenge Data:</strong> Retained for the duration of the challenge and for historical records</li>
             <li><strong>Chat Messages:</strong> Retained as part of challenge history</li>
           </ul>
-          <p>You may request deletion of your data at any time (see Section 8).</p>
+          <p>You may delete synced data or request deletion of your account at any time (see Sections 7 and 8).</p>
         </section>
 
         <section className="mb-8">
@@ -161,11 +161,11 @@ const PrivacyPolicy = () => {
           <ul className="list-disc pl-6 space-y-2">
             <li><strong>Access:</strong> You can access your personal data through the app's settings</li>
             <li><strong>Correction:</strong> You can update your profile information through the app</li>
-            <li><strong>Deletion:</strong> You can request deletion of your account and associated data</li>
-            <li><strong>Disconnect Your Data Source:</strong> You can disconnect Google Health or WHOOP at any time in Data Source Settings, and revoke FitApp's access through your Google account settings or your WHOOP account</li>
+            <li><strong>Deletion:</strong> You can delete the data synced from Google Health, WHOOP, or a former Google Fit or Fitbit connection yourself in Data Source Settings, and request deletion of your account and associated data. While a challenge still uses that data, you have to leave it or wait for its official result first. Final points, rankings and weight-loss percentages of finished challenges, and weights you typed in, are kept. For some weights we can't tell whether you typed them in, so you choose whether to delete those. After you delete Google Fit or Fitbit data, we take no more data from that source</li>
+            <li><strong>Disconnect Your Data Source:</strong> You can disconnect Google Health or WHOOP at any time in Data Source Settings, which stops syncing but keeps the data already synced, and revoke FitApp's access through your Google account settings or your WHOOP account</li>
             <li><strong>Opt-Out of Challenges:</strong> You can leave challenges at any time, which will remove your data from that challenge's leaderboard</li>
           </ul>
-          <p className="mt-4">To exercise these rights, please contact us using the information provided in Section 10.</p>
+          <p className="mt-4">To exercise rights you can't use in the app, please contact us using the information provided in Section 10.</p>
         </section>
 
         <section className="mb-8">

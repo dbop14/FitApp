@@ -1,6 +1,7 @@
 import { createContext, useState, useEffect, useRef } from 'react'
 import { API_BASE_URL } from '../utils/constants'
 import { fetchWithAuth, getApiUrl } from '../utils/apiService'
+import { forgetGoogleFitToken, GOOGLE_FIT_DELETED } from '../utils/healthCopies'
 
 export const UserContext = createContext(null)
 
@@ -373,6 +374,9 @@ export const UserProvider = ({ children }) => {
         
         console.log(`✅ Google Fit token refreshed from backend${result.refreshed ? ' (was expired)' : ' (still valid)'}`)
         return result.accessToken
+      } else if (response.status === 410) {
+        forgetGoogleFitToken()
+        throw new Error(GOOGLE_FIT_DELETED)
       } else if (response.status === 401) {
         const errorData = await response.json()
         if (errorData.needsReauth) {
@@ -385,6 +389,7 @@ export const UserProvider = ({ children }) => {
         throw new Error(`Backend refresh failed: ${response.status}`)
       }
     } catch (error) {
+      if (error.message === GOOGLE_FIT_DELETED) throw error
       if (error.message === 'needsReauth') {
         throw error // Re-throw to trigger fallback
       }
@@ -487,6 +492,11 @@ export const UserProvider = ({ children }) => {
                       tokenExpiry: expiryTime
                     })
                   })
+                  if (saveResponse.status === 410) {
+                    forgetGoogleFitToken()
+                    reject(new Error(GOOGLE_FIT_DELETED))
+                    return
+                  }
                   if (!saveResponse.ok) {
                     console.warn('⚠️ Failed to save token to backend:', saveResponse.status);
                   }
@@ -706,6 +716,7 @@ export const UserProvider = ({ children }) => {
         try {
           accessToken = await refreshGoogleFitToken();
         } catch (refreshError) {
+          if (refreshError.message === GOOGLE_FIT_DELETED) throw refreshError; // don't ask for a new token
           // Backend refresh failed - fall back to Google Identity Services (will prompt user)
           if (refreshError.message === 'needsReauth' || !accessToken) {
             console.log('⚠️ Backend refresh unavailable, requesting Google Fit permissions from Google...');
@@ -1126,18 +1137,17 @@ export const UserProvider = ({ children }) => {
             })
           }
 
-          // Update user state with today's data
+          // Save today's data to backend
+          await saveFitnessDataToBackend(steps, weight)
+
+          // Update user state with today's data, unless the User deleted it meanwhile
+          if (!localStorage.getItem('fitapp_access_token')) throw new Error(GOOGLE_FIT_DELETED)
           setUser(prev => ({
             ...prev,
             steps,
             weight,
             lastSync: new Date()
           }))
-
-          // debug instrumentation removed
-
-          // Save today's data to backend
-          await saveFitnessDataToBackend(steps, weight)
         } else {
           console.log('⚠️ No data for today, setting defaults');
           // debug instrumentation removed
@@ -1192,6 +1202,7 @@ export const UserProvider = ({ children }) => {
           console.error('❌ Backend save failed:', error);
         }
       } catch (backendError) {
+        if (backendError.status === 410) forgetGoogleFitToken()
         console.error('❌ Failed to save to backend:', backendError);
         // Don't throw here - the sync was successful, just backend save failed
       }
@@ -1252,6 +1263,7 @@ export const UserProvider = ({ children }) => {
         }
       }
     } catch (error) {
+      if (error.status === 410) forgetGoogleFitToken()
       console.error('❌ Failed to save fitness history to backend:', error)
     }
   }

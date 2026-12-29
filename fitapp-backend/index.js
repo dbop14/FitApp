@@ -2,6 +2,13 @@ const { redactEmail } = require('./utils/redact');
 // Set timezone to New York to ensure consistent date boundaries
 process.env.TZ = 'America/New_York';
 
+// Connection tokens can't be stored or read without the key, so don't start at all.
+const { tokenKeyProblem, isEncrypted } = require('./utils/tokenEncryption');
+if (require.main === module && tokenKeyProblem()) {
+  console.error(`❌ Refusing to start: ${tokenKeyProblem()}`);
+  process.exit(1);
+}
+
 const fs = require('fs');
 const path = require('path');
 const express = require('express')
@@ -45,6 +52,8 @@ const Challenge = require('./models/Challenge');
 const User = require('./models/User');
 const ChallengeParticipant = require('./models/ChallengeParticipant');
 const FitnessHistory = require('./models/FitnessHistory');
+const { hasTypedWeight, TYPED_WEIGHT, syncedDay, uploadedWeightSource, moveTypedWeight } = require('./services/health/dayOrigins');
+const { storing, hasDeleted, refuseDeleted } = require('./services/health/legacyStorage');
 
 const mongoose = require('mongoose');
 const leaderboardRoutes = require('./routes/leaderboard');
@@ -533,6 +542,7 @@ app.post('/api/auth/token', async (req, res) => {
 app.use('/api/leaderboard', authenticateJWT, leaderboardRoutes)
 app.use('/api/chat', authenticateJWT, chatRoutes)
 app.use('/api/push', authenticateJWT, pushRoutes)
+app.use('/api/source-data', authenticateJWT, require('./routes/sourceData'))
 
 // Endpoint to refresh Google Fit access token using backend's refresh token
 // This allows frontend to get a new access token without prompting user to login
@@ -549,6 +559,9 @@ app.get('/api/auth/refresh-google-fit-token/:googleId', authenticateJWT, require
       return res.status(404).json({ error: 'User not found' });
     }
     
+    // Not a 401: that would make the app ask for a new Google Fit token.
+    if (hasDeleted(user, 'google-fit')) return refuseDeleted(res);
+
     console.log(`📊 User found: ${redactEmail(user.email)}, hasAccessToken: ${!!user.accessToken}, hasRefreshToken: ${!!user.refreshToken}, tokenExpiry: ${user.tokenExpiry ? new Date(user.tokenExpiry).toISOString() : 'null'}`);
     
     if (!user.accessToken) {
@@ -581,7 +594,7 @@ app.get('/api/auth/refresh-google-fit-token/:googleId', authenticateJWT, require
           refreshed: tokenResult.refreshed
         });
       } catch (refreshError) {
-        console.error('❌ Failed to refresh token with refresh token:', refreshError);
+        console.error('❌ Failed to refresh token with refresh token:', refreshError.message);
         // If refresh fails, check if current token is still valid
         if (tokenStillValid) {
           console.log('⚠️ Refresh failed but current token still valid, returning it');
@@ -622,13 +635,13 @@ app.get('/api/auth/refresh-google-fit-token/:googleId', authenticateJWT, require
       }
     }
   } catch (error) {
-    console.error('❌ Failed to refresh Google Fit token:', error);
+    console.error('❌ Failed to refresh Google Fit token:', error.message);
     return res.status(500).json({ error: error.message || 'Failed to refresh token' });
   }
 });
 
 // Google Fit sync endpoint, for the signed-in user (uses stored Google tokens)
-app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (req, res) => {
+app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, (req, res) => storing(async (startStoring) => {
   const { googleId } = req.params;
   if (!googleId) return res.status(400).json({ error: 'Missing googleId' });
   
@@ -662,7 +675,7 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
       oauth2Client = tokenResult.oauth2Client;
       console.log(`🔑 OAuth2 client configured for user: ${redactEmail(user.email)}${tokenResult.refreshed ? ' (token refreshed proactively)' : ''}`);
     } catch (tokenError) {
-      console.error('❌ Token validation/refresh failed:', tokenError);
+      console.error('❌ Token validation/refresh failed:', tokenError.message);
       if (tokenError.message.includes('re-authenticate') || tokenError.message.includes('Refresh token invalid')) {
         return res.status(401).json({ 
           error: 'Authentication required', 
@@ -1430,23 +1443,30 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
                 if (weightValue.fpVal !== undefined && weightValue.fpVal > 0) {
                   const dayWeightKg = weightValue.fpVal;
                   const storedWeight = kgToLbs(dayWeightKg); // Same conversion as Fitbit
-                  await FitnessHistory.findOneAndUpdate(
-                    { userId: googleId, date: bucketDate },
-                    {
-                      $set: {
-                        weight: storedWeight,
-                        source: 'google-fit',
-                        updatedAt: new Date()
+                  const isStored = await storing(async (startStoring) => {
+                    await startStoring(googleId, 'google-fit');
+                    const storedDay = await FitnessHistory.findOne({ userId: googleId, date: bucketDate }).lean();
+                    if (hasTypedWeight(storedDay)) return false;
+                    await FitnessHistory.findOneAndUpdate(
+                      { userId: googleId, date: bucketDate },
+                      {
+                        $set: {
+                          weight: storedWeight,
+                          weightSource: 'google-fit',
+                          updatedAt: new Date()
+                        },
+                        $setOnInsert: {
+                          userId: googleId,
+                          date: bucketDate,
+                          steps: 0,
+                          createdAt: new Date()
+                        }
                       },
-                      $setOnInsert: {
-                        userId: googleId,
-                        date: bucketDate,
-                        steps: 0,
-                        createdAt: new Date()
-                      }
-                    },
-                    { upsert: true }
-                  );
+                      { upsert: true }
+                    );
+                    return true;
+                  });
+                  if (!isStored) continue;
                   weightsStored++;
                   console.log(`📊 Stored weight ${storedWeight} lbs in FitnessHistory for ${bucketDate.toISOString().split('T')[0]}`);
                 }
@@ -1591,6 +1611,12 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
       console.log(`📊 Converted weight to ${weight} lbs (same logic as Fitbit)`);
     }
 
+    await startStoring(googleId, 'google-fit');
+
+    // A weight typed today wins over Google Fit's
+    const storedToday = await FitnessHistory.findOne({ userId: googleId, date: FitnessHistory.normalizeDate(new Date()) }).lean();
+    if (hasTypedWeight(storedToday)) weight = storedToday.weight;
+
     // Update user in DB
     user.steps = steps;
     user.weight = weight;
@@ -1615,7 +1641,7 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
       let manualWeightEntry = await FitnessHistory.findOne({
         userId: googleId,
         date: normalizedDate,
-        source: 'manual'
+        ...TYPED_WEIGHT
       });
       
       // Fallback: If no manual entry found by date, check for manual entries created today
@@ -1627,7 +1653,7 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
         
         manualWeightEntry = await FitnessHistory.findOne({
           userId: googleId,
-          source: 'manual',
+          ...TYPED_WEIGHT,
           createdAt: { $gte: todayStart, $lte: todayEnd }
         });
         
@@ -1655,14 +1681,20 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
         
         // Check if there's ANY manual entry created/updated in the last 24 hours (safety net)
         const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        // Yesterday's or today's only: syncing steps also updates days with an older typed weight
+        const yesterday = new Date(normalizedDate);
+        yesterday.setDate(yesterday.getDate() - 1);
         const recentManualEntry = await FitnessHistory.findOne({
           userId: googleId,
-          source: 'manual',
-          $or: [
-            { createdAt: { $gte: oneDayAgo } },
-            { updatedAt: { $gte: oneDayAgo } }
+          date: { $gte: yesterday },
+          $and: [
+            TYPED_WEIGHT,
+            { $or: [
+              { createdAt: { $gte: oneDayAgo } },
+              { updatedAt: { $gte: oneDayAgo } }
+            ] }
           ]
-        }).sort({ updatedAt: -1 });
+        }).sort({ date: -1 });
         
         if (manualWeightEntry && manualWeightEntry.weight !== null && manualWeightEntry.weight !== undefined) {
           // Use manual weight if it exists - DO NOT overwrite with Google Fit weight
@@ -1723,45 +1755,35 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
         // Normalize date to start of day (same as FitnessHistory.normalizeDate)
         const normalizedDate = FitnessHistory.normalizeDate(today);
         
-        // Check if there's already a manual entry for today
-        // Use findOne with source filter first to check specifically for manual entries
-        const manualEntry = await FitnessHistory.findOne({
-          userId: googleId,
-          date: normalizedDate,
-          source: 'manual'
-        });
-        
-        // Also check for any existing entry (for logging)
         const existingEntry = await FitnessHistory.findOne({
           userId: googleId,
           date: normalizedDate
         });
         
         // CRITICAL: Never overwrite manual entries - they take absolute precedence
-        if (manualEntry) {
-          console.log(`📊 SKIPPING Google Fit weight update - manual entry exists for today (${manualEntry.weight} lbs, source: ${manualEntry.source}). Manual entries take precedence.`);
-        } else if (!existingEntry || existingEntry.source !== 'manual') {
+        if (hasTypedWeight(existingEntry)) {
+          console.log(`📊 SKIPPING Google Fit weight update - manual entry exists for today. Manual entries take precedence.`);
+        } else {
           // Only update if there's no manual entry
           await FitnessHistory.findOneAndUpdate(
             { userId: googleId, date: normalizedDate },
             {
               $set: {
                 weight: weight,
-                source: 'google-fit',
+                weightSource: 'google-fit',
                 updatedAt: new Date()
               },
               $setOnInsert: {
                 userId: googleId,
                 date: normalizedDate,
                 steps: steps || 0,
+                ...(steps > 0 && { stepsSource: 'google-fit' }),
                 createdAt: new Date()
               }
             },
             { upsert: true }
           );
           console.log(`✅ Stored weight ${weight} in FitnessHistory for ${normalizedDate.toISOString()} (source: google-fit)`);
-        } else {
-          console.log(`📊 Skipping Google Fit weight update - manual entry exists for today (${existingEntry.weight} lbs, source: ${existingEntry.source})`);
         }
       } catch (historyError) {
         console.log(`⚠️ Error storing weight in FitnessHistory:`, historyError.message);
@@ -1779,10 +1801,11 @@ app.get('/api/sync-google-fit/:googleId', authenticateJWT, requireSelf, async (r
 
     res.json({ steps, weight, lastSync: user.lastSync });
   } catch (err) {
-    console.error('❌ Google Fit sync error:', err);
+    if (err.code === 'source_deleted') return refuseDeleted(res);
+    console.error('❌ Google Fit sync error:', err.message);
     res.status(500).json({ error: 'Failed to fetch Google Fit data', details: err.message });
   }
-});
+}));
 
 // Get user data (steps, weight, lastSync)
 app.get('/api/user-data/:googleId', authenticateJWT, requireSelf, async (req, res) => {
@@ -2191,16 +2214,24 @@ app.post('/api/admin/add-yesterday-step-point', authenticateJWT, requireAdmin, a
 });
 
 // Save user data from frontend OAuth flow
-app.post('/api/save-user', authenticateJWT, async (req, res) => {
+app.post('/api/save-user', authenticateJWT, (req, res) => storing(async (startStoring) => {
   // Writes steps, weight and OAuth tokens, so only for the signed-in user.
   if (!req.body || req.body.googleId !== req.user.googleId) {
     return res.status(403).json({ error: 'Not allowed for this user' });
   }
-  const { googleId, name, picture, accessToken, refreshToken, tokenExpiry, steps, weight, date } = req.body;
+  const { googleId, name, picture, accessToken, refreshToken, tokenExpiry, steps, date } = req.body;
+  // An encrypted value here can only be a copy from the database. Storing it would let the
+  // sender read the token through refresh-google-fit-token.
+  const isToken = (t) => typeof t === 'string' && /^[\x21-\x7e]*$/.test(t) && !isEncrypted(t);
+  if ([accessToken, refreshToken].some((t) => t !== undefined && t !== null && !isToken(t))) {
+    return res.status(400).json({ error: 'Invalid token' });
+  }
+  let { weight } = req.body;
   // The stored email comes only from Google sign-in: it decides challenge membership.
   const { email } = req.user;
 
   try {
+    await startStoring(googleId, 'google-fit'); // the browser's tokens and data are Google Fit's
     // Check if user already exists to preserve custom profile data
     const existingUser = await User.findOne({ googleId });
     
@@ -2233,6 +2264,11 @@ app.post('/api/save-user', authenticateJWT, async (req, res) => {
       updateData.picture = existingUser.picture;
     }
     
+    // A weight typed for this day wins over the uploaded one
+    const targetDate = FitnessHistory.normalizeDate(date ? new Date(date) : new Date());
+    const storedDay = await FitnessHistory.findOne({ userId: googleId, date: targetDate }).lean();
+    if (hasTypedWeight(storedDay)) weight = undefined;
+
     // Only update steps and weight if they are provided
     if (steps !== undefined) updateData.steps = steps;
     if (weight !== undefined) updateData.weight = weight;
@@ -2247,20 +2283,14 @@ app.post('/api/save-user', authenticateJWT, async (req, res) => {
     
     // Store historical data - use provided date or default to today
     if (steps !== undefined || weight !== undefined) {
-      const targetDate = date ? FitnessHistory.normalizeDate(new Date(date)) : FitnessHistory.normalizeDate(new Date());
       await FitnessHistory.findOneAndUpdate(
         { userId: googleId, date: targetDate },
-        {
-          $set: {
-            steps: steps !== undefined ? steps : 0,
-            weight: weight !== undefined ? weight : null,
-            source: 'sync',
-            updatedAt: new Date()
-          },
-          $setOnInsert: {
-            createdAt: new Date()
-          }
-        },
+        syncedDay(storedDay, {
+          steps,
+          stepsSource: 'google-fit', // the browser reads Google Fit
+          weight: weight ?? null,
+          weightSource: weight > 0 ? await uploadedWeightSource(googleId, targetDate, storedDay, weight, existingUser?.weight) : undefined
+        }),
         { upsert: true }
       );
       console.log(`📊 Stored fitness history for ${redactEmail(email)} on ${targetDate.toISOString()}: steps=${steps}, weight=${weight}`);
@@ -2427,12 +2457,14 @@ app.post('/api/save-user', authenticateJWT, async (req, res) => {
       pointsUpdates 
     });
   } catch (err) {
-    console.error('Failed to save user:', err);
+    if (err.code === 'source_deleted') return refuseDeleted(res);
+    console.error('Failed to save user:', err.message);
     res.status(500).json({ error: 'Failed to save user', details: err.message });
   }
-});
+}));
 
-// Debug endpoint to check user's challenge participation
+// Debug endpoint to check user's challenge participation. Like the other App Admin routes
+// it never returns weights: those go only to the User they belong to (docs/adr/0004).
 app.get('/api/debug/user/:googleId', authenticateJWT, requireAdmin, async (req, res) => {
   const { googleId } = req.params;
   try {
@@ -2447,8 +2479,6 @@ app.get('/api/debug/user/:googleId', authenticateJWT, requireAdmin, async (req, 
         challengeName: challenge?.name || 'Unknown',
         stepGoal: challenge?.stepGoal || 'Unknown',
         participantPoints: participation.points,
-        startingWeight: participation.startingWeight,
-        lastWeight: participation.lastWeight,
         lastStepDate: participation.lastStepDate,
         lastStepCount: participation.lastStepCount
       });
@@ -2460,7 +2490,6 @@ app.get('/api/debug/user/:googleId', authenticateJWT, requireAdmin, async (req, 
         name: user.name,
         email: user.email,
         steps: user.steps,
-        weight: user.weight,
         lastSync: user.lastSync
       } : null,
       participations: challenges
@@ -3228,65 +3257,16 @@ app.post('/api/admin/fix-weight-date', authenticateJWT, requireAdmin, async (req
     const oldDate = FitnessHistory.normalizeDate(new Date(oldDateStr + 'T00:00:00'));
     const newDate = FitnessHistory.normalizeDate(new Date(newDateStr + 'T00:00:00'));
     
-    // Find the entry with the old date
-    const oldEntry = await FitnessHistory.findOne({
-      userId: userId,
-      date: oldDate,
-      source: 'manual'
-    });
-    
-    if (!oldEntry) {
+    const newEntry = await moveTypedWeight(userId, oldDate, newDate);
+    if (!newEntry) {
       return res.status(404).json({ error: `No manual entry found for ${oldDateStr}` });
     }
-    
-    // Check if there's already an entry for the new date
-    const existingNewEntry = await FitnessHistory.findOne({
-      userId: userId,
-      date: newDate
+    const { weight, weightSource, ...entry } = newEntry.toObject();
+    return res.json({
+      success: true,
+      message: `Moved entry from ${oldDateStr} to ${newDateStr}`,
+      newEntry: entry
     });
-    
-    if (existingNewEntry && existingNewEntry.source === 'manual') {
-      // Update the existing entry with the weight from the old entry
-      existingNewEntry.weight = oldEntry.weight;
-      existingNewEntry.source = 'manual';
-      existingNewEntry.updatedAt = new Date();
-      await existingNewEntry.save();
-      
-      // Delete the old entry
-      await FitnessHistory.deleteOne({ _id: oldEntry._id });
-      
-      return res.json({ 
-        success: true, 
-        message: `Updated entry for ${newDateStr} with weight ${oldEntry.weight} lbs and deleted entry for ${oldDateStr}`,
-        newEntry: existingNewEntry
-      });
-    } else {
-      // Create new entry with the new date, or update existing non-manual entry
-      const newEntry = await FitnessHistory.findOneAndUpdate(
-        { userId: userId, date: newDate },
-        {
-          $set: {
-            weight: oldEntry.weight,
-            source: 'manual',
-            updatedAt: new Date()
-          },
-          $setOnInsert: {
-            steps: existingNewEntry?.steps || 0,
-            createdAt: new Date()
-          }
-        },
-        { upsert: true, new: true }
-      );
-      
-      // Delete the old entry
-      await FitnessHistory.deleteOne({ _id: oldEntry._id });
-      
-      return res.json({ 
-        success: true, 
-        message: `Moved entry from ${oldDateStr} to ${newDateStr} with weight ${oldEntry.weight} lbs`,
-        newEntry: newEntry
-      });
-    }
   } catch (err) {
     console.error('Error fixing weight date:', err);
     res.status(500).json({ error: 'Failed to fix weight date', details: err.message });
@@ -3329,7 +3309,7 @@ app.post('/api/admin/add-historical-weight', authenticateJWT, requireAdmin, asyn
       {
         $set: {
           weight: weight,
-          source: 'manual',
+          weightSource: 'manual',
           updatedAt: date
         },
         $setOnInsert: {
@@ -3376,11 +3356,10 @@ app.post('/api/admin/add-historical-weight', authenticateJWT, requireAdmin, asyn
     
     res.json({
       success: true,
-      message: `Successfully added historical weight entry: ${weight} lbs on ${date.toISOString()}`,
-      logMessage: `On ${dateStr}, ${userName} logged a weight of ${weight} lbs`,
+      message: `Successfully added historical weight entry on ${date.toISOString()}`,
+      logMessage: `On ${dateStr}, ${userName} logged a weight`,
       userId: userId,
       userName: userName,
-      weight: weight,
       date: date.toISOString(),
       formattedDate: dateStr,
       participantsUpdated: participants.length
@@ -3447,11 +3426,9 @@ app.post('/api/admin/update-starting-weight', authenticateJWT, requireAdmin, asy
     
     res.json({
       success: true,
-      message: `Successfully updated starting weight to ${weightValue} lbs`,
+      message: 'Successfully updated starting weight',
       participant: {
         userId: participant.userId,
-        startingWeight: participant.startingWeight,
-        lastWeight: participant.lastWeight,
         weightLossPoints: participant.weightLossPoints,
         totalPoints: participant.points
       }

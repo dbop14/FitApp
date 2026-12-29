@@ -24,6 +24,14 @@ else
     echo "✅ BOT_PASSWORD appears to be set"
 fi
 
+# Check the key for stored connection tokens
+if grep -qE '^TOKEN_ENCRYPTION_KEY=[A-Za-z0-9+/]{43}=\s*$' .env; then
+    echo "✅ TOKEN_ENCRYPTION_KEY is set"
+else
+    echo "⚠️  Warning: TOKEN_ENCRYPTION_KEY is missing or malformed. The backend won't start without it."
+    echo "   Create one with: openssl rand -base64 32"
+fi
+
 # Check Docker
 echo ""
 echo "Checking Docker..."

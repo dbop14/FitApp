@@ -24,15 +24,15 @@ const sourceLabel = (s) => LABELS[s] || s;
 
 // v2 challenges this user is locked into whose result is not official yet, including
 // ones not started yet and ones they have left.
-async function getActiveLocks(googleId, now = new Date()) {
-  const left = await SourceLock.find({ userId: googleId }).lean();
+async function getActiveLocks(googleId, now = new Date(), { session = null } = {}) {
+  const left = await SourceLock.find({ userId: googleId }).session(session).lean();
   const current = await ChallengeParticipant.find({ userId: googleId, lockedSource: { $exists: true, $ne: null } })
-    .select('challengeId lockedSource').lean();
+    .select('challengeId lockedSource').session(session).lean();
   // After rejoining, the participant record is the lock and the kept one is out of date.
   const parts = [...new Map([...left, ...current].map((p) => [String(p.challengeId), p])).values()];
   if (parts.length === 0) return [];
   const challenges = await Challenge.find({ _id: { $in: parts.map((p) => p.challengeId) } })
-    .select('name endDate scoringMode').lean();
+    .select('name endDate scoringMode').session(session).lean();
   const byId = new Map(challenges.map((c) => [String(c._id), c]));
   const locks = [];
   for (const p of parts) {
@@ -93,8 +93,8 @@ async function moveLocks(googleId, toSource, now = new Date()) {
 }
 
 // Is `source` the locked source of an active v2 challenge for this user?
-async function isLockedTo(googleId, source, now = new Date()) {
-  return (await getActiveLocks(googleId, now)).some((l) => l.lockedSource === source);
+async function isLockedTo(googleId, source, now = new Date(), { session = null } = {}) {
+  return (await getActiveLocks(googleId, now, { session })).some((l) => l.lockedSource === source);
 }
 
 // The source to record for a user joining a v2 challenge.

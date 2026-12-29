@@ -1,4 +1,5 @@
 const { redactEmail } = require('./redact');
+const { storing } = require('../services/health/legacyStorage');
 /**
  * Helper function to ensure Fitbit OAuth tokens are valid and refresh proactively
  * Fitbit access tokens expire after 8 hours, refresh tokens last indefinitely
@@ -50,8 +51,8 @@ async function ensureValidFitbitTokens(user) {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        console.error('❌ Fitbit token refresh failed:', response.status, errorText);
+        // Not the body: Fitbit's error messages can repeat the token.
+        console.error('❌ Fitbit token refresh failed:', response.status);
         throw new Error(`Fitbit token refresh failed: ${response.status}`);
       }
 
@@ -72,14 +73,17 @@ async function ensureValidFitbitTokens(user) {
         // This shouldn't happen per Fitbit API, but handle gracefully
         console.warn('⚠️ No new refresh token in response - old token may still be valid');
       }
-      await user.save();
+      await storing(async (startStoring) => {
+        await startStoring(user.googleId, 'fitbit');
+        await user.save();
+      });
       
       const newExpiryHours = tokenData.expires_in ? Math.round(tokenData.expires_in / 3600) : 'unknown';
       console.log(`✅ Fitbit token refreshed successfully. New token expires in ${newExpiryHours} hours`);
       
       return { accessToken: tokenData.access_token, refreshed: true };
     } catch (refreshError) {
-      console.error('❌ Failed to refresh Fitbit token:', refreshError);
+      console.error('❌ Failed to refresh Fitbit token:', refreshError.message);
       if (refreshError.message.includes('invalid_grant') || refreshError.message.includes('401')) {
         throw new Error('Fitbit refresh token invalid. User needs to re-authenticate with Fitbit.');
       }

@@ -1,9 +1,12 @@
 import { useState, useContext, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { UserContext } from '../context/UserContext'
 import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Button from '../components/ui/Button'
+import DeleteSourceDataModal from '../components/DeleteSourceDataModal'
+import { forgetDeletedSource } from '../utils/healthCopies'
 import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, disconnectGoogleHealth, updateMaxHeartRate, startWhoopConnect, disconnectWhoop } from '../utils/apiService'
 
 const GOOGLE_HEALTH_ERRORS = {
@@ -25,8 +28,22 @@ const WHOOP_ERRORS = {
   disabled: 'WHOOP is not available yet.',
 }
 
+const DeleteDataRow = ({ isLoading, connected, onDelete }) => (
+  <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-4 sm:px-5">
+    <p className="text-xs text-ink-muted">
+      {connected
+        ? 'Disconnecting only stops syncing: FitApp keeps your data. You can also delete it.'
+        : 'FitApp may still have data or a connection from this source. You can delete it.'}
+    </p>
+    <button onClick={onDelete} disabled={isLoading} className="btn btn-sm btn-ghost shrink-0 text-red-600 hover:text-red-700">
+      <Icon name="trash" className="h-4 w-4" />
+      Delete my data
+    </button>
+  </div>
+)
+
 // One card per selectable source (WHOOP, Google Health)
-const SourceCard = ({ id, name, icon, connected, onConnect, onDisconnect, connectLabel, blurb, activeText, highlight, children, dataSource, isLoading, onSwitch }) => {
+const SourceCard = ({ id, name, icon, connected, onConnect, onDisconnect, connectLabel, blurb, activeText, highlight, children, dataSource, isLoading, onSwitch, onDelete }) => {
   const active = dataSource === id
   return (
     <section
@@ -75,22 +92,27 @@ const SourceCard = ({ id, name, icon, connected, onConnect, onDisconnect, connec
         )}
       </div>
       {children}
+      {onDelete && <DeleteDataRow isLoading={isLoading} connected={connected} onDelete={onDelete} />}
     </section>
   )
 }
 
 
 const DataSourceSettings = () => {
-  const { user } = useContext(UserContext)
+  const { user, setUser } = useContext(UserContext)
+  const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   
   const [dataSource, setDataSource] = useState('google-fit')
   const [googleFitConnected, setGoogleFitConnected] = useState(false)
+  const [googleFitDeleted, setGoogleFitDeleted] = useState(false)
   const [fitbitConnected, setFitbitConnected] = useState(false)
   const [googleHealthEnabled, setGoogleHealthEnabled] = useState(false)
   const [googleHealthConnected, setGoogleHealthConnected] = useState(false)
   const [sourceLocks, setSourceLocks] = useState([])
+  const [sourcesWithData, setSourcesWithData] = useState([])
+  const [deletingSource, setDeletingSource] = useState(null)
   const [whoopEnabled, setWhoopEnabled] = useState(false)
   const [whoopConnected, setWhoopConnected] = useState(false)
   const [maxHeartRate, setMaxHeartRate] = useState('')
@@ -153,10 +175,12 @@ const DataSourceSettings = () => {
       const status = await getDataSourceStatus(user.sub)
       setDataSource(status.dataSource || 'google-fit')
       setGoogleFitConnected(status.googleFitConnected || false)
+      setGoogleFitDeleted(status.googleFitDeleted || false)
       setFitbitConnected(status.fitbitConnected || false)
       setGoogleHealthEnabled(status.googleHealthEnabled || false)
       setGoogleHealthConnected(status.googleHealthConnected || false)
       setSourceLocks(status.sourceLocks || [])
+      setSourcesWithData(status.sourcesWithData || [])
       setWhoopEnabled(status.whoopEnabled || false)
       setWhoopConnected(status.whoopConnected || false)
       setMaxHeartRate(status.maxHeartRate ? String(status.maxHeartRate) : '')
@@ -260,6 +284,31 @@ const DataSourceSettings = () => {
     }
   }
 
+  const askToDelete = (source) => (sourcesWithData.includes(source)
+    ? () => { setError(''); setSuccess(''); setDeletingSource(source) }
+    : undefined)
+
+  const handleDeleted = async ({ dataSource: newSource, steps, weight, lastSync }) => {
+    const name = SOURCE_LABELS[deletingSource]
+    // Google has one permission for both, so FitApp doesn't end it while the other is in use.
+    const usedByOther = (deletingSource === 'google-fit' && googleHealthConnected && 'Google Health')
+      || (deletingSource === 'google-health' && dataSource === 'google-fit' && googleFitConnected && 'Google Fit')
+    const account = {
+      fitbit: '',
+      'google-fit': ' If FitApp is still listed in your Google account, you can remove it there.',
+      'google-health': ' If FitApp is still listed in your Google account, you can remove it there.',
+    }[deletingSource] ?? ` If FitApp is still listed in your ${name} account, you can remove it there.`
+    forgetDeletedSource(deletingSource)
+    setDeletingSource(null)
+    setUser((prev) => (prev ? { ...prev, dataSource: newSource, steps, weight, lastSync } : prev))
+    await loadDataSourceStatus()
+    setSuccess(`Your ${name} data was deleted.${usedByOther ? ` FitApp stays listed in your Google account, because ${usedByOther} needs it.` : account}`)
+    queryClient.invalidateQueries() // steps, weights and leaderboards on other screens
+  }
+
+  // Data from a source that is switched off on this server
+  const otherSources = sourcesWithData.filter((s) => !(s === 'whoop' ? whoopEnabled : s === 'google-health' && googleHealthEnabled))
+
   const handleSaveMaxHeartRate = async () => {
     setIsLoading(true)
     setError('')
@@ -340,7 +389,9 @@ const DataSourceSettings = () => {
                 <div>
                   <p className="font-semibold">You're on Google Fit</p>
                   <p className="opacity-90">
-                    Google Fit shuts down at the end of 2026. Your steps keep syncing until you switch, but once you connect {sourceChoices} you can't switch back.
+                    {googleFitDeleted
+                      ? `You deleted your Google Fit data, so it no longer syncs. Connect ${sourceChoices} to sync your steps again.`
+                      : `Google Fit shuts down at the end of 2026. Your steps keep syncing until you switch, but once you connect ${sourceChoices} you can't switch back.`}
                   </p>
                 </div>
               </div>
@@ -380,6 +431,7 @@ const DataSourceSettings = () => {
                 connected={whoopConnected}
                 onConnect={handleConnectWhoop}
                 onDisconnect={handleDisconnectWhoop}
+                onDelete={askToDelete('whoop')}
                 connectLabel="Connect WHOOP"
                 blurb="Syncs steps, workouts (with heart-rate zones) and the body weight in your WHOOP profile. Sleep and recovery are not read."
                 activeText="Your steps and workouts sync from WHOOP"
@@ -398,6 +450,7 @@ const DataSourceSettings = () => {
                 connected={googleHealthConnected}
                 onConnect={handleConnectGoogleHealth}
                 onDisconnect={handleDisconnectGoogleHealth}
+                onDelete={askToDelete('google-health')}
                 connectLabel="Connect Google Health"
                 blurb="Syncs steps, workouts and weight from Fitbit devices and the Google Health app. Fitbit users: use this to reconnect."
                 activeText="Your steps, workouts and weight sync from Google Health"
@@ -435,6 +488,13 @@ const DataSourceSettings = () => {
               </SourceCard>
             )}
 
+            {otherSources.map((source) => (
+              <section key={source} className="card overflow-hidden" aria-labelledby={`data-${source}`}>
+                <h3 id={`data-${source}`} className="p-4 font-semibold text-ink sm:p-5">{SOURCE_LABELS[source]}</h3>
+                <DeleteDataRow isLoading={isLoading} connected={false} onDelete={askToDelete(source)} />
+              </section>
+            ))}
+
             <div className="callout border-line bg-surface-2 text-ink-muted">
               <Icon name="info" className="mt-0.5 h-5 w-5 shrink-0" />
               <p>You can use one data source at a time. Weigh-ins are logged in FitApp. Sleep is never read.</p>
@@ -442,6 +502,15 @@ const DataSourceSettings = () => {
           </div>
         )}
       </div>
+
+      {deletingSource && (
+        <DeleteSourceDataModal
+          source={deletingSource}
+          name={SOURCE_LABELS[deletingSource]}
+          onClose={() => setDeletingSource(null)}
+          onDeleted={handleDeleted}
+        />
+      )}
     </>
   )
 }

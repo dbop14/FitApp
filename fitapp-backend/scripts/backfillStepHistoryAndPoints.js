@@ -5,6 +5,8 @@ const mongoose = require('mongoose');
 process.env.TZ = 'America/New_York';
 
 const FitnessHistory = require('../models/FitnessHistory');
+const { syncedDay } = require('../services/health/dayOrigins');
+const { storing } = require('../services/health/legacyStorage');
 const Challenge = require('../models/Challenge');
 const ChallengeParticipant = require('../models/ChallengeParticipant');
 const User = require('../models/User');
@@ -24,6 +26,13 @@ function normalizeDate(date) {
  * current API response as source of truth (no High Water Mark here).
  */
 async function smartUpsertFitnessHistory(userId, date, steps, weight, source) {
+    await storing(async (startStoring) => {
+        await startStoring(userId, source);
+        await upsertFitnessHistory(userId, date, steps, weight, source);
+    });
+}
+
+async function upsertFitnessHistory(userId, date, steps, weight, source) {
     const canonicalDate = date;
     const startWindow = new Date(canonicalDate);
     startWindow.setHours(startWindow.getHours() - 12);
@@ -40,22 +49,17 @@ async function smartUpsertFitnessHistory(userId, date, steps, weight, source) {
 
     // Always use incoming API data as source of truth for backfill (no HWM)
     const stepsToSave = steps || 0;
-    let weightToSave = weight;
-    if ((weightToSave === undefined || weightToSave === null) && exactMatches.length > 0 && exactMatches[0].weight) {
-        weightToSave = exactMatches[0].weight;
-    }
+    // No weight in the response: keep the stored one. A typed weight always stays.
+    const update = syncedDay(exactMatches[0], {
+        steps: stepsToSave, stepsSource: source, weight: weight || undefined, weightSource: source
+    });
 
     if (looseMatches.length > 0) {
         await FitnessHistory.deleteMany({ _id: { $in: looseMatches.map(c => c._id) } });
     }
 
     if (exactMatches.length > 0) {
-        await FitnessHistory.findByIdAndUpdate(exactMatches[0]._id, {
-            steps: stepsToSave,
-            weight: weightToSave ?? null,
-            source,
-            updatedAt: new Date()
-        });
+        await FitnessHistory.findByIdAndUpdate(exactMatches[0]._id, update);
         if (exactMatches.length > 1) {
             await FitnessHistory.deleteMany({ _id: { $in: exactMatches.slice(1).map(c => c._id) } });
         }
@@ -63,11 +67,7 @@ async function smartUpsertFitnessHistory(userId, date, steps, weight, source) {
         await FitnessHistory.create({
             userId,
             date: canonicalDate,
-            steps: stepsToSave,
-            weight: weightToSave ?? null,
-            source,
-            updatedAt: new Date(),
-            createdAt: new Date()
+            ...update.$set
         });
     }
 }
@@ -234,7 +234,7 @@ async function syncGoogleFitHistoryForUser(user, daysBack = 30) {
 
     console.log(`✅ Finished Google Fit history sync for ${redactEmail(user.email)}`);
   } catch (error) {
-    console.error(`❌ Error syncing Google Fit history for ${redactEmail(user.email)}:`, error);
+    console.error(`❌ Error syncing Google Fit history for ${redactEmail(user.email)}:`, error.message);
   }
 }
 
@@ -339,7 +339,7 @@ async function syncFitbitHistoryForUser(user, daysBack = 30) {
 
     console.log(`✅ Finished Fitbit history sync for ${redactEmail(user.email)}`);
   } catch (error) {
-    console.error(`❌ Error syncing Fitbit history for ${redactEmail(user.email)}:`, error);
+    console.error(`❌ Error syncing Fitbit history for ${redactEmail(user.email)}:`, error.message);
   }
 }
 

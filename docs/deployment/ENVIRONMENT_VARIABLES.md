@@ -14,6 +14,9 @@ This document helps ensure all required environment variables are configured for
 #### Bot Configuration
 - `BOT_PASSWORD` - Matrix/Synapse bot password (see `development/SETUP_BOT_PASSWORD.md`)
 
+#### Connection token encryption
+- `TOKEN_ENCRYPTION_KEY` - 32 random bytes in base64: `openssl rand -base64 32`. The backend won't start without it. Use a different one for each environment and keep it away from database backups (see `production/README.md`)
+
 #### Google OAuth
 - `GOOGLE_CLIENT_ID` - Google OAuth Client ID
 - `GOOGLE_CLIENT_SECRET` - Google OAuth Client Secret
@@ -118,6 +121,7 @@ To set up Fitbit OAuth:
 ### Before Deploying Development
 - [ ] `development/.env` file exists
 - [ ] `BOT_PASSWORD` is set
+- [ ] `TOKEN_ENCRYPTION_KEY` is set
 - [ ] `GOOGLE_CLIENT_ID` is set
 - [ ] `GOOGLE_CLIENT_SECRET` is set
 - [ ] `GOOGLE_REDIRECT_URI` matches development URL
@@ -132,6 +136,7 @@ To set up Fitbit OAuth:
 ### Before Deploying Production
 - [ ] `production/.env` file exists
 - [ ] `BOT_PASSWORD` is set (production bot password)
+- [ ] `TOKEN_ENCRYPTION_KEY` is set, with a copy kept away from the database backups
 - [ ] `GOOGLE_CLIENT_ID` is set (production OAuth client)
 - [ ] `GOOGLE_CLIENT_SECRET` is set (production OAuth secret)
 - [ ] `GOOGLE_REDIRECT_URI` matches production URL

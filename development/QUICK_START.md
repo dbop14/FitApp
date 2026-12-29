@@ -23,6 +23,7 @@
    - `GOOGLE_REDIRECT_URI` - OAuth callback URL (e.g., `https://fitappbackenddev.herringm.com/api/auth/google/callback`)
    - `FRONTEND_URL` - Frontend URL (e.g., `https://fitappdev.herringm.com` or `http://localhost:5174`)
    - `JWT_SECRET` - Secret key for JWT tokens (use a strong random string in production)
+   - `TOKEN_ENCRYPTION_KEY` - Encrypts stored connection tokens; create with `openssl rand -base64 32`
    - `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` - Push notification keys
    - `VITE_GOOGLE_CLIENT_ID` - Same as `GOOGLE_CLIENT_ID` (for frontend)
    

@@ -5,7 +5,12 @@ const FitnessHistorySchema = new mongoose.Schema({
   date: { type: Date, required: true, index: true }, // Date (normalized to start of day)
   steps: { type: Number, default: 0 },
   weight: { type: Number }, // Weight in lbs (can be null if not recorded that day)
-  source: { type: String, enum: ['google-fit', 'fitbit', 'manual', 'sync', 'google-health', 'whoop'], default: 'sync' }, // How the data was obtained
+  // Where the steps, the activity (Points v2 fields below) and the weight came from. Unset: no such data that day.
+  // Read them with dayOrigins() in services/health/dayOrigins.js, which also covers older days.
+  stepsSource: { type: String, enum: ['google-fit', 'fitbit', 'google-health', 'whoop', 'unknown'] },
+  activitySource: { type: String, enum: ['google-health', 'whoop', 'unknown'] },
+  weightSource: { type: String, enum: ['google-fit', 'fitbit', 'google-health', 'whoop', 'manual', 'unknown'] },
+  source: { type: String, enum: ['google-fit', 'fitbit', 'manual', 'sync', 'google-health', 'whoop'] }, // older days only: one label for all
   // Points v2 (additive; absent on existing documents).
   effortPoints: { type: Number }, // from workouts of 10+ minutes: 1 per moderate minute, 2 per vigorous
   moderateMinutes: { type: Number },
@@ -27,22 +32,24 @@ FitnessHistorySchema.statics.normalizeDate = function(date) {
   return normalized;
 };
 
-// Finalized days are locked: steps and the v2 activity fields can no longer change.
+// Finalized days are locked: steps, the v2 activity fields and their origins can no longer change.
 // Weight stays writable (weigh-in readings remain the authority).
-const LOCKED_FIELDS = ['steps', 'effortPoints', 'moderateMinutes', 'vigorousMinutes', 'strengthSessions'];
+const LOCKED_FIELDS = ['steps', 'effortPoints', 'moderateMinutes', 'vigorousMinutes', 'strengthSessions', 'stepsSource', 'activitySource'];
 FitnessHistorySchema.statics.LOCKED_FIELDS = LOCKED_FIELDS;
 
 async function dropWritesToFinalizedDays() {
   const update = this.getUpdate();
   if (!update || this.getOptions().allowFinalizedWrite) return;
   const touches = (obj) => obj && LOCKED_FIELDS.some((f) => Object.prototype.hasOwnProperty.call(obj, f));
-  if (!touches(update) && !touches(update.$set) && !touches(update.$inc)) return;
-  const existing = await this.model.findOne(this.getFilter()).select('finalized').lean();
+  if (!touches(update) && !touches(update.$set) && !touches(update.$inc) && !touches(update.$unset)) return;
+  // In the update's own transaction, if it has one: a read outside it would miss its writes.
+  const existing = await this.model.findOne(this.getFilter()).select('finalized').session(this.getOptions().session || null).lean();
   if (!existing || !existing.finalized) return;
   for (const f of LOCKED_FIELDS) {
     delete update[f];
     if (update.$set) delete update.$set[f];
     if (update.$inc) delete update.$inc[f];
+    if (update.$unset) delete update.$unset[f];
   }
   this.setUpdate(update);
 }

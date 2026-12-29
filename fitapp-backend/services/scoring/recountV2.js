@@ -6,6 +6,7 @@ const FitnessHistory = require('../../models/FitnessHistory');
 const SCORING_V2 = require('../../config/scoringV2');
 const { scoreChallengeV2, dayNumber, fromDayNumber } = require('./scoreChallengeV2');
 const { toYmd, startOfDay, scoresAreClosed } = require('./officialResult');
+const { hasStepData, HAS_STEP_DATA } = require('../health/dayOrigins');
 
 const APP_TIMEZONE = () => process.env.APP_TIMEZONE || 'America/New_York';
 
@@ -42,11 +43,9 @@ function historyToEngineInput(history, challenge) {
   const weighIns = [];
   for (const h of history) {
     const date = toYmd(h.date); // stored as local midnight
-    // A weight-only manual row has steps defaulted to 0; that is "no step data", not zero.
-    const weightOnly = h.source === 'manual' && !h.steps && !h.effortPoints && !h.strengthSessions;
     days.push({
       date,
-      steps: h.steps === null || h.steps === undefined || weightOnly ? null : h.steps,
+      steps: hasStepData(h) ? h.steps : null,
       effortPoints: h.effortPoints || 0,
       strengthSessions: h.strengthSessions || 0,
       finalized: Boolean(h.finalized),
@@ -135,8 +134,7 @@ async function finalizeV2Days(challenges, { asOf = new Date() } = {}) {
       userId: { $in: [...userIds] },
       date: { $lt: cutoff },
       finalized: { $ne: true },
-      steps: { $ne: null },
-      source: { $ne: 'manual' },
+      ...HAS_STEP_DATA,
     },
     { $set: { finalized: true } },
   );

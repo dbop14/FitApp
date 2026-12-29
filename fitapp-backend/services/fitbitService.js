@@ -1,5 +1,7 @@
 const { ensureValidFitbitTokens } = require('../utils/fitbitAuth');
 const FitnessHistory = require('../models/FitnessHistory');
+const { syncedDay } = require('./health/dayOrigins');
+const { storing } = require('./health/legacyStorage');
 const { kgToLbs } = require('../utils/weightConversion');
 
 /** Headers to request weight in lbs from Fitbit (en_US = pounds). Avoids conversion and preserves precision. */
@@ -47,11 +49,10 @@ async function fetchFitbitSteps(accessToken, userId, date) {
       }
       // Handle rate limiting (429) gracefully
       if (response.status === 429) {
-        const errorText = await response.text();
-        throw new Error(`Fitbit API rate limited (429): ${errorText}`);
+        throw new Error('Fitbit API rate limited (429)');
       }
-      const errorText = await response.text();
-      throw new Error(`Fitbit API error: ${response.status} - ${errorText}`);
+      // Not the body: Fitbit's error messages can repeat the token.
+      throw new Error(`Fitbit API error: ${response.status}`);
     }
 
     const data = await response.json();
@@ -101,11 +102,10 @@ async function fetchFitbitWeight(accessToken, userId, date) {
       }
       // Handle rate limiting (429) gracefully
       if (response.status === 429) {
-        const errorText = await response.text();
-        throw new Error(`Fitbit API rate limited (429): ${errorText}`);
+        throw new Error('Fitbit API rate limited (429)');
       }
-      const errorText = await response.text();
-      throw new Error(`Fitbit API error: ${response.status} - ${errorText}`);
+      // Not the body: Fitbit's error messages can repeat the token.
+      throw new Error(`Fitbit API error: ${response.status}`);
     }
 
     const data = await response.json();
@@ -237,7 +237,7 @@ async function fetchFitbitData(user, startDate, endDate) {
  * @param {Date} startDate - Start date
  * @param {Date} endDate - End date
  */
-async function syncFitbitHistory(user, startDate, endDate) {
+const syncFitbitHistory = (user, startDate, endDate) => storing(async (startStoring) => {
   try {
     const { accessToken } = await ensureValidFitbitTokens(user);
     const fitbitUserId = user.fitbitUserId || '-';
@@ -303,11 +303,15 @@ async function syncFitbitHistory(user, startDate, endDate) {
     if (stepsData && stepsData['activities-steps']) {
       // Batch database operations for better performance
       const bulkOps = [];
+      await startStoring(user.googleId, 'fitbit');
+      const dayOf = (entry) => FitnessHistory.normalizeDate(new Date(entry.dateTime + 'T00:00:00'));
+      const stored = await FitnessHistory.find({ userId: user.googleId, date: { $in: stepsData['activities-steps'].map(dayOf) } }).lean();
+      const storedByDay = new Map(stored.map((row) => [row.date.getTime(), row]));
       
       for (const entry of stepsData['activities-steps']) {
         // Parse as local midnight to prevent UTC shift
         // Appending T00:00:00 to YYYY-MM-DD ensures it is parsed as local time
-        const entryDate = FitnessHistory.normalizeDate(new Date(entry.dateTime + 'T00:00:00'));
+        const entryDate = dayOf(entry);
         const steps = entry.value ? parseInt(entry.value, 10) : 0;
         const dateStr = entry.dateTime.split('T')[0]; // Get date string for weight lookup
         const weight = weightMap.get(dateStr) || null;
@@ -317,17 +321,9 @@ async function syncFitbitHistory(user, startDate, endDate) {
           bulkOps.push({
             updateOne: {
               filter: { userId: user.googleId, date: entryDate },
-              update: {
-                $set: {
-                  steps: steps || 0,
-                  weight: weight || null,
-                  source: 'fitbit',
-                  updatedAt: new Date()
-                },
-                $setOnInsert: {
-                  createdAt: new Date()
-                }
-              },
+              update: syncedDay(storedByDay.get(entryDate.getTime()), {
+                steps: steps || 0, stepsSource: 'fitbit', weight: weight || null, weightSource: 'fitbit'
+              }),
               upsert: true
             }
           });
@@ -344,7 +340,7 @@ async function syncFitbitHistory(user, startDate, endDate) {
     console.error('❌ Error syncing Fitbit history:', error);
     throw error;
   }
-}
+});
 
 module.exports = {
   fetchFitbitSteps,

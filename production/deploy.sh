@@ -38,6 +38,12 @@ if [ -z "$GOOGLE_CLIENT_ID" ] || [ "$GOOGLE_CLIENT_ID" = "your_google_client_id"
     exit 1
 fi
 
+if ! [[ "$TOKEN_ENCRYPTION_KEY" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+    echo "❌ ERROR: TOKEN_ENCRYPTION_KEY is missing or not 32 bytes in base64."
+    echo "   Create one with: openssl rand -base64 32 (once: a new key means everyone reconnects, see README.md)"
+    exit 1
+fi
+
 if [ -z "$SYNAPSE_POSTGRES_HOST_PATH" ]; then
     echo "❌ ERROR: SYNAPSE_POSTGRES_HOST_PATH not set in .env (host path on the NAS for Postgres data — see SYNAPSE_POSTGRES_MIGRATION.md)"
     exit 1

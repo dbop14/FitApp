@@ -7,7 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] - UI overhaul
 
+### Added
+- "Delete my data" in Data Source Settings removes everything FitApp stored from Google Health or WHOOP and
+  ends the connection. While a Challenge still uses the data, the app names it and says to leave it or wait
+  for its Official Result (`docs/adr/0006`). Disconnecting still only stops syncing.
+- "Delete my data" also covers old Google Fit and Fitbit data, for Users who have some. After that FitApp takes
+  nothing more from that source, also from older versions of the app that are still open on a phone.
+
 ### Security
+- Access and refresh tokens of every Data Source and Legacy Source are encrypted in the database. The
+  backend needs a `TOKEN_ENCRYPTION_KEY` to start: see `production/README.md`. After deploying, back up
+  MongoDB and run `node scripts/encryptTokens.js --apply` in the backend container once, to encrypt
+  existing tokens.
+- Saving steps no longer sends the User's stored tokens back in the response, and failed Google and
+  Fitbit calls no longer write tokens to the logs.
+- Other Participants, the Challenge Admin included, see only a Weight-loss Percentage. The server works it
+  out, saves it with the Official Result, and sends actual weights only to the User they belong to.
+  `fitapp-backend/scripts/backfillWeightLossPercentage.js` fills in results that are already official.
+- Bot: weight-loss cards and their notifications give the percentage lost, never pounds, and store no
+  weights. After deploying, back up MongoDB and run `node scripts/removeWeightsFromCards.js --apply` in the
+  backend container once, to rewrite the older cards.
 - Challenges are private: every challenge, leaderboard and chat route checks who is signed in, and
   only Participants can see a Challenge. Joining needs the Challenge Code. Public challenges are gone.
 - The token in a Google Health connect link no longer works as a sign-in.
@@ -30,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bot: goal bonus cards no longer repeat in the evening when the bot runs in UTC
 
 ### Changed
+- Each day records where its steps, its activity and its weight came from separately.
+  Typing in a weight no longer hides the Data Source of the day's steps, and Google Fit and Fitbit no
+  longer replace a typed weight. After deploying, back up MongoDB and run
+  `node scripts/recordDayOrigins.js --apply` in the backend container once, to record it on existing days.
+- Points v2: a day with steps and a typed weight now becomes a Finalized Day like any other
 - Creating a challenge no longer asks for a start and end time, which had no effect: a challenge runs
   for whole days
 - Bot: the start reminder gives the date of the first Weigh-in Day instead of asking for a Starting Weight
