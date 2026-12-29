@@ -4,6 +4,8 @@ import { UserContext } from '../context/UserContext'
 import GoogleLoginButton from '../components/GoogleLoginButton'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import Icon from '../components/ui/Icon'
+import useOuraEnabled from '../hooks/useOuraEnabled'
+import { publicSources } from '../utils/dataSources'
 import fitappLogo from '../assets/fitapp-logo.svg'
 
 /**
@@ -118,8 +120,10 @@ const AuthPage = () => {
     }
   }
 
+  const sources = publicSources(useOuraEnabled())
   const FEATURES = [
-    { icon: 'steps', text: 'Steps and workouts sync from Google Health or WHOOP' },
+    // Not workouts: FitApp doesn't take those from Oura (#50).
+    { icon: 'steps', text: `Steps and weight sync from ${sources}` },
     { icon: 'trophy', text: 'Compete on a live leaderboard with friends' },
     { icon: 'chat', text: 'Group chat with a bot that cheers on your wins' },
   ]

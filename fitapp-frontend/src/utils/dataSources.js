@@ -6,6 +6,9 @@ export const availableSources = (status) => [
   status.ouraEnabled && 'Oura',
 ].filter(Boolean).join(', ').replace(/, ([^,]+)$/, ' or $1')
 
+// The same for pages where nobody is signed in: Oura only while it is switched on.
+export const publicSources = (ouraEnabled) => availableSources({ googleHealthEnabled: true, whoopEnabled: true, ouraEnabled })
+
 export const OURA_DAY_NOTE = 'Oura\'s day runs from 4am to 4am, so steps you take between midnight and 4am count for the day before.'
 
 export const OURA_WEIGHT_NOTE = 'Entering your weight in FitApp is more reliable, especially on a Weigh-in Day. Oura only shares the weight in your profile, without a date, so FitApp records a change on the day it notices it.'

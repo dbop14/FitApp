@@ -485,7 +485,7 @@ const DataSourceSettings = () => {
                 <Icon name="link" className="mt-0.5 h-5 w-5 shrink-0" />
                 <div>
                   <p className="font-semibold">Connect a data source</p>
-                  <p className="opacity-90">Connect {sourceChoices} to start syncing your steps and workouts.</p>
+                  <p className="opacity-90">Connect {sourceChoices} to start syncing your steps.</p>
                 </div>
               </div>
             )}

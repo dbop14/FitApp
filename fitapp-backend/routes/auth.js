@@ -591,6 +591,9 @@ router.post('/auth/whoop/disconnect', authenticateJWT, async (req, res) => {
 // ---------------------------------------------------------------------------
 const ouraAuth = require('../utils/ouraAuth');
 
+// Public: the sign-in and home pages name Oura only while it is on, and nobody is signed in there.
+router.get('/auth/oura/enabled', (req, res) => res.json({ enabled: isOuraEnabled() }));
+
 // POST { agreed: true }: the User has seen what other Participants will see, and agrees.
 router.post('/auth/oura/url', authenticateJWT, async (req, res) => {
   if (!isOuraEnabled()) return res.status(404).json({ error: 'Oura is not enabled' });

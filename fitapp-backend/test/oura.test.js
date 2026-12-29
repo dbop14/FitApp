@@ -60,6 +60,15 @@ test('while switched off, Oura is reported as off and its routes refuse', async 
   assert.equal((await stored()).dataSource, 'none');
 });
 
+test('anyone can ask whether Oura is switched on, without signing in, and learns nothing else', async () => {
+  for (const [setting, enabled] of [['true', true], ['false', false], ['', false]]) {
+    process.env.OURA_ENABLED = setting;
+    const res = await fetch(`${app.base}/api/auth/oura/enabled`);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { enabled });
+  }
+});
+
 test('no connection starts without agreement', async () => {
   await user();
   for (const body of [{}, { agreed: false }, { agreed: 'true' }]) assert.equal((await start(body)).status, 400);
