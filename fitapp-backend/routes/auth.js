@@ -638,7 +638,15 @@ router.get('/auth/oura/callback', async (req, res) => {
     user.fitbitAccessToken = undefined;
     user.fitbitRefreshToken = undefined;
     user.fitbitTokenExpiry = undefined;
-    await user.save();
+    // The User may have deleted their Oura data meanwhile, and their agreement with it.
+    user.$where = { ouraConsentAt: { $ne: null } }; // Mongoose adds this to the filter of the save
+    try {
+      await user.save();
+    } catch (err) {
+      await ouraAuth.revokeAccess(tokens);
+      throw err;
+    }
+    user.$where = undefined;
     if (lock.upgrade) await sourceLock.moveLocks(googleId, 'oura');
     console.log(`✅ User ${googleId} connected Oura`);
     backfillAfterConnect(user, 'Oura');
