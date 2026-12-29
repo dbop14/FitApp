@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Challenge photos must really be JPG, PNG, GIF or WebP images; the file's name and label are ignored.
 
 ### Fixed
+- Push notifications keep working after the server's VAPID keys are replaced: the app renews its subscription the next
+  time it is opened.
 - A day without step data shows as missing, not as 0 steps, on the Dashboard and in Steps History, for every source.
 - Two sources connected at the same moment can no longer both use the one switch a Challenge allows: only one
   connects, and the other is refused.

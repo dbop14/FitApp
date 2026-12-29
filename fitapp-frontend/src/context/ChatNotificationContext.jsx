@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { UserContext } from './UserContext';
 import { ChallengeContext } from './ChallengeContext';
 import { chatService } from '../utils/chatService';
+import { subscriptionForKey } from '../utils/pushSubscription'
 
 /**
  * ChatNotificationContext - Manages chat notifications across the app
@@ -438,14 +439,7 @@ export const ChatNotificationProvider = ({ children }) => {
       // Convert VAPID key to Uint8Array
       const applicationServerKey = urlBase64ToUint8Array(publicKey);
       
-      // Reuse existing subscription if possible to avoid duplicates
-      let subscription = await registration.pushManager.getSubscription();
-      if (!subscription) {
-        subscription = await registration.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey
-        });
-      }
+      const { subscription, replaced } = await subscriptionForKey(registration.pushManager, applicationServerKey);
 
       const subscriptionPayload = subscription.toJSON ? subscription.toJSON() : {
         endpoint: subscription.endpoint,
@@ -471,6 +465,16 @@ export const ChatNotificationProvider = ({ children }) => {
       
       if (subscribeResponse.ok) {
         console.log('✅ Successfully subscribed to push notifications');
+        if (replaced) {
+          await fetch(`${apiUrl}/api/push/unsubscribe`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${localStorage.getItem('fitapp_jwt_token')}`
+            },
+            body: JSON.stringify({ endpoint: replaced })
+          });
+        }
         
         // iOS-specific: Verify service worker is active and can receive push events
         if ('serviceWorker' in navigator && registration.active) {
