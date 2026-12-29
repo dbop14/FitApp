@@ -120,10 +120,10 @@ const AuthPage = () => {
     }
   }
 
-  const sources = publicSources(useOuraEnabled())
+  const ouraEnabled = useOuraEnabled()
   const FEATURES = [
-    // Not workouts: FitApp doesn't take those from Oura (#50).
-    { icon: 'steps', text: `Steps and weight sync from ${sources}` },
+    // Not workouts while Oura is named: FitApp doesn't take those from Oura (#50).
+    { icon: 'steps', text: `Steps and ${ouraEnabled ? 'weight' : 'workouts'} sync from ${publicSources(ouraEnabled)}` },
     { icon: 'trophy', text: 'Compete on a live leaderboard with friends' },
     { icon: 'chat', text: 'Group chat with a bot that cheers on your wins' },
   ]

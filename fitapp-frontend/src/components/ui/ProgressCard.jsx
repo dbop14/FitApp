@@ -4,7 +4,7 @@ import Icon from './Icon'
 
 /**
  * ProgressCard: steps toward the daily goal, on the brand gradient.
- * Props: title, current, goal, subtitle, achieved, showPointStatus, onClick, className.
+ * Props: title, current (null: no data yet, which isn't 0 steps), goal, subtitle, achieved, showPointStatus, onClick, className.
  * Scoring values are not shown here; they come from the backend elsewhere.
  */
 const ProgressCard = ({
@@ -17,6 +17,7 @@ const ProgressCard = ({
   onClick,
   className = '',
 }) => {
+  const missing = current === null
   const safeCurrent = typeof current === 'number' && !isNaN(current) ? current : 0
   const safeGoal = typeof goal === 'number' && !isNaN(goal) && goal > 0 ? goal : 0
   const percentage = safeGoal ? Math.min((safeCurrent / safeGoal) * 100, 100) : 0
@@ -27,7 +28,7 @@ const ProgressCard = ({
       variant="brand"
       onClick={onClick}
       className={`relative overflow-hidden ${className}`}
-      ariaLabel={onClick ? `${title}: ${safeCurrent.toLocaleString()} of ${safeGoal.toLocaleString()}` : undefined}
+      ariaLabel={onClick ? `${title}: ${missing ? 'no data yet' : safeCurrent.toLocaleString()}${safeGoal ? ` of ${safeGoal.toLocaleString()}` : ''}` : undefined}
     >
       <Icon
         name="steps"
@@ -41,9 +42,10 @@ const ProgressCard = ({
           {onClick && <Icon name="chevron-right" className="h-4 w-4 text-blue-100" />}
         </div>
         <div className="mt-3 flex items-end gap-2">
-          <span className="text-4xl font-bold tracking-tight text-white sm:text-5xl">{safeCurrent.toLocaleString()}</span>
+          <span className="text-4xl font-bold tracking-tight text-white sm:text-5xl">{missing ? '–' : safeCurrent.toLocaleString()}</span>
           {safeGoal > 0 && <span className="pb-1.5 text-sm font-medium text-blue-100">/ {safeGoal.toLocaleString()}</span>}
         </div>
+        {missing && <p className="mt-1 text-sm text-blue-100">No step data for today yet</p>}
         {subtitle && <p className="mt-1 text-sm text-blue-100">{subtitle}</p>}
 
         {safeGoal > 0 && (
@@ -57,10 +59,10 @@ const ProgressCard = ({
             >
               <div className="h-full rounded-full bg-[#fff] transition-[width] duration-500" style={{ width: `${percentage}%` }} />
             </div>
-            <div className="mt-2 flex items-center justify-between text-xs font-medium text-blue-100">
+            {!missing && <div className="mt-2 flex items-center justify-between text-xs font-medium text-blue-100">
               <span>{Math.floor(percentage)}% of goal</span>
               <span>{remaining > 0 ? `${remaining.toLocaleString()} to go` : 'Goal reached'}</span>
-            </div>
+            </div>}
           </>
         )}
 

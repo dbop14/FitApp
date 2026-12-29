@@ -101,10 +101,10 @@ export const startGoogleHealthConnect = async () => {
 };
 
 // confirm: true disconnects even when this is the locked source of a v2 challenge.
-export const disconnectGoogleHealth = async ({ confirm = false } = {}) => {
-  const { ok, status, json } = await authedJson(`${getApiUrl()}/api/auth/google-health/disconnect`, { method: 'POST', body: JSON.stringify({ confirm }) });
+export const disconnectSource = async (source, { confirm = false } = {}) => {
+  const { ok, status, json } = await authedJson(`${getApiUrl()}/api/auth/${source}/disconnect`, { method: 'POST', body: JSON.stringify({ confirm }) });
   if (status === 409 && json.locked) throw LockedError(json);
-  if (!ok) throw new Error(json.error || 'Could not disconnect Google Health');
+  if (!ok) throw new Error(json.error || '');
   return json;
 };
 
@@ -115,26 +115,12 @@ export const startWhoopConnect = async () => {
   window.location.href = json.url;
 };
 
-export const disconnectWhoop = async ({ confirm = false } = {}) => {
-  const { ok, status, json } = await authedJson(`${getApiUrl()}/api/auth/whoop/disconnect`, { method: 'POST', body: JSON.stringify({ confirm }) });
-  if (status === 409 && json.locked) throw LockedError(json);
-  if (!ok) throw new Error(json.error || 'Could not disconnect WHOOP');
-  return json;
-};
-
 // Only after the User agreed to what other Participants will see: the server saves the date.
 export const startOuraConnect = async () => {
   const { ok, status, json } = await authedJson(`${getApiUrl()}/api/auth/oura/url`, { method: 'POST', body: JSON.stringify({ agreed: true }) });
   if (status === 409 && json.locked) throw LockedError(json);
   if (!ok) throw new Error(json.error || 'Could not start the Oura connection');
   window.location.href = json.url;
-};
-
-export const disconnectOura = async ({ confirm = false } = {}) => {
-  const { ok, status, json } = await authedJson(`${getApiUrl()}/api/auth/oura/disconnect`, { method: 'POST', body: JSON.stringify({ confirm }) });
-  if (status === 409 && json.locked) throw LockedError(json);
-  if (!ok) throw new Error(json.error || 'Could not disconnect Oura');
-  return json;
 };
 
 const sourceDataUrl = (source, { unknownWeights = false } = {}) => `${getApiUrl()}/api/source-data/${source}?unknownWeights=${unknownWeights}`;

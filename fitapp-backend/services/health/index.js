@@ -12,11 +12,10 @@ const { startOfDay } = require('../scoring/officialResult');
 const {
   ACTIVITY_FIELDS, dayOrigins, hasActivity, hasStepData, hasTypedWeight, keptActivityOrigin,
 } = require('./dayOrigins');
-const { stillConnected, recordError } = require('./connection');
+const { stillConnected, recordError, lastErrorField } = require('./connection');
 const googleHealth = require('./googleHealth');
 const whoop = require('./whoop');
 const oura = require('./oura');
-const { OuraError } = require('../../utils/ouraAuth');
 
 const APP_TIMEZONE = () => process.env.APP_TIMEZONE || 'America/New_York';
 
@@ -43,13 +42,14 @@ function isLegacySource(user) {
   return ['google-fit', 'fitbit'].includes(getHealthSourceName(user));
 }
 
+// Sources a user may choose today (Oura only while it is switched on). Google Fit and Fitbit
+// are legacy only.
+const SELECTABLE_SOURCES = ['google-health', 'whoop', 'oura'];
+
 // Server-synced sources (and 'none'): steps never come from the browser for these users.
 function isServerSource(user) {
-  return ['google-health', 'whoop', 'oura', 'none'].includes(user?.dataSource);
+  return [...SELECTABLE_SOURCES, 'none'].includes(user?.dataSource);
 }
-
-// Sources a user may choose today. Google Fit and Fitbit are legacy only.
-const SELECTABLE_SOURCES = ['google-health', 'whoop', 'oura'];
 
 // Still on a legacy source: should move to a current one.
 function shouldSwitchSource(user) {
@@ -71,7 +71,8 @@ function ouraMembershipLapsed(user) {
   return getHealthSource(user)?.name === 'oura' && user.ouraLastError === 'membership';
 }
 
-// Combine adapter output into one row per day.
+// Combine adapter output into one row per day. `workouts: null` means the source reports no
+// activity at all, so the rows leave it out and writeRows keeps what the day has.
 function buildDailyRows({ steps, weights, workouts }) {
   const rows = new Map();
   const row = (date) => {
@@ -93,6 +94,7 @@ function buildDailyRows({ steps, weights, workouts }) {
   const queriedDays = new Set((steps || []).map((s) => s.date));
   for (const date of queriedDays) {
     const r = row(date);
+    if (workouts === null) continue;
     r.effortPoints = r.effortPoints || 0;
     r.moderateMinutes = r.moderateMinutes || 0;
     r.vigorousMinutes = r.vigorousMinutes || 0;
@@ -107,6 +109,14 @@ async function latestStoredWeight(userId, { session = null } = {}) {
   const row = await FitnessHistory.findOne({ userId, weight: { $gt: 0 } })
     .sort({ date: -1, updatedAt: -1 }).select('date weight weightSource source').session(session).lean();
   return row ? { weight: row.weight, date: row.date, source: dayOrigins(row).weightSource } : null;
+}
+
+// The steps to show for today: null while no source has reported any. `steps` is the User's own
+// count, which is 0 from midnight on. For display only: scoring reads the stored days.
+async function shownSteps(googleId, steps) {
+  if (steps > 0) return steps;
+  const row = await FitnessHistory.findOne({ userId: googleId, date: startOfDay(todayYmd()) }).select('steps stepsSource source').lean();
+  return row && hasStepData(row) ? 0 : null;
 }
 
 // Where the User keeps the last weight each source with an undated profile weight reported.
@@ -178,11 +188,11 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
   if (!adapter) return null;
   const endYmd = todayYmd(now);
   const startYmd = fromDayNumber(dayNumber(endYmd) - (days - 1));
-  // A failed weight read doesn't stop the rest. WHOOP's adapter catches its own; Oura's error
-  // may also say why it refuses, which the User has to see.
+  // A weight the source refuses (`fromSource`) doesn't stop the rest. Its error may also say
+  // why (`lastError`), which the User has to see.
   let weightError = null;
   const weightRead = adapter.getWeights(user, startYmd, endYmd).catch((err) => {
-    if (!(err instanceof OuraError)) throw err;
+    if (!err.fromSource) throw err;
     console.warn(`${err.message}: synced without a weight`);
     weightError = err;
     return [];
@@ -193,7 +203,7 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
     adapter.getWorkouts(user, startYmd, endYmd),
   ]).catch(async (err) => {
     await weightRead.catch(() => {});
-    const lastError = err.lastError || weightError?.lastError; // only Oura's errors have one
+    const lastError = err.lastError || weightError?.lastError;
     if (lastError) await recordError(user, adapter.name, lastError);
     throw err;
   });
@@ -224,9 +234,9 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
     if (profileReading) summary[PROFILE_WEIGHT_FIELD[adapter.name]] = profileReading.weightLbs;
     // Not user.save(): its hook writes outside the transaction and would wait for it forever.
     const update = { $set: summary };
-    if (weightError?.lastError) summary.ouraLastError = weightError.lastError;
+    if (weightError?.lastError) summary[lastErrorField(adapter.name)] = weightError.lastError;
     // It answered everything, so whatever was wrong is over.
-    else if (adapter.name === 'oura' && !weightError) update.$unset = { ouraLastError: '' };
+    else if (!weightError) update.$unset = { [lastErrorField(adapter.name)]: '' };
     const { matchedCount } = await User.updateOne(connected, update, { session });
     if (!matchedCount) throw disconnected();
   });
@@ -248,6 +258,7 @@ module.exports = {
   buildDailyRows,
   writeRows,
   latestStoredWeight,
+  shownSteps,
   keepChangedWeights,
   todayYmd,
 };

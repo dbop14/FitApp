@@ -3,6 +3,7 @@ const router = express.Router()
 const User = require('../models/User')
 const ChallengeParticipant = require('../models/ChallengeParticipant')
 const { verifySignInToken } = require('../config/auth')
+const { shownSteps } = require('../services/health')
 
 // Store active SSE connections
 const activeConnections = new Map()
@@ -14,6 +15,21 @@ const verifyToken = (token) => {
   } catch (error) {
     return null
   }
+}
+
+// Sends { steps, weight, lastSync } of a User, one after the other: an older update may not
+// arrive after a newer one.
+const sendUserData = (conn, { steps, weight, lastSync }) => {
+  conn.lastSent = { steps, weight, lastSync }
+  conn.sending = (conn.sending || Promise.resolve()).then(async () => {
+    const data = { type: 'userData', data: { steps: await shownSteps(conn.googleId, steps), weight, lastSync } }
+    if (conn.res.destroyed || conn.res.closed) return
+    conn.res.write(`data: ${JSON.stringify(data)}\n\n`)
+    if (typeof conn.res.flush === 'function') conn.res.flush()
+  }).catch((error) => {
+    // ECONNRESET/EPIPE are normal when the client disconnects; the close handler cleans up
+    if (error.code !== 'ECONNRESET' && error.code !== 'EPIPE') console.error('Error writing to SSE connection:', error)
+  })
 }
 
 // SSE endpoint for user data updates
@@ -69,31 +85,8 @@ router.get('/events/:googleId', async (req, res) => {
   try {
     const user = await User.findOne({ googleId })
     if (user) {
-      const initialData = {
-        type: 'userData',
-        data: {
-          steps: user.steps,
-          weight: user.weight,
-          lastSync: user.lastSync
-        }
-      }
-      
-      res.write(`data: ${JSON.stringify(initialData)}\n\n`)
-      
-      // Flush initial data immediately
-      if (typeof res.flush === 'function') {
-        res.flush()
-      }
-      
-      // Update lastSent to prevent duplicate initial send
       const connection = activeConnections.get(connectionId)
-      if (connection) {
-        connection.lastSent = {
-          steps: user.steps,
-          weight: user.weight,
-          lastSync: user.lastSync
-        }
-      }
+      if (connection) sendUserData(connection, user)
     }
   } catch (error) {
     console.error('Error sending initial data:', error)
@@ -125,29 +118,7 @@ router.get('/events/:googleId', async (req, res) => {
               .filter(conn => conn.googleId === googleId && conn.res)
             
             connections.forEach(conn => {
-              try {
-                if (conn.res && !conn.res.destroyed && !conn.res.closed) {
-                  const data = {
-                    type: 'userData',
-                    data: {
-                      steps: updatedUser.steps,
-                      weight: updatedUser.weight,
-                      lastSync: updatedUser.lastSync
-                    }
-                  }
-                  conn.res.write(`data: ${JSON.stringify(data)}\n\n`)
-                  conn.lastSent = {
-                    steps: updatedUser.steps,
-                    weight: updatedUser.weight,
-                    lastSync: updatedUser.lastSync
-                  }
-                }
-              } catch (error) {
-                // Connection closed - will be cleaned up on next check
-                if (error.code !== 'ECONNRESET' && error.code !== 'EPIPE') {
-                  console.error('Error writing to change stream connection:', error)
-                }
-              }
+              if (!conn.res.destroyed && !conn.res.closed) sendUserData(conn, updatedUser)
             })
           }
         }
@@ -220,33 +191,8 @@ router.get('/events/:googleId', async (req, res) => {
             (lastSent.lastSync?.getTime() !== user.lastSync?.getTime())
           
           if (hasChanged) {
-            try {
-              const data = {
-                type: 'userData',
-                data: {
-                  steps: user.steps,
-                  weight: user.weight,
-                  lastSync: user.lastSync
-                }
-              }
-              connection.res.write(`data: ${JSON.stringify(data)}\n\n`)
-              connection.lastSent = {
-                steps: user.steps,
-                weight: user.weight,
-                lastSync: user.lastSync
-              }
-              console.log(`📡 Sent update to ${googleId}:`, data.data)
-            } catch (writeError) {
-              // Connection closed while writing - clean up
-              if (writeError.code === 'ECONNRESET' || writeError.code === 'EPIPE') {
-                console.log(`🔌 Connection closed while writing to ${googleId}`)
-                clearInterval(pollInterval)
-                clearInterval(keepAliveInterval)
-                activeConnections.delete(connectionId)
-              } else {
-                console.error('Error writing to SSE connection:', writeError)
-              }
-            }
+            sendUserData(connection, user)
+            console.log(`📡 Sent update to ${googleId}`)
           }
         } else {
           // Connection is dead, clean up
@@ -348,41 +294,14 @@ const broadcastUserUpdate = (googleId, data) => {
     .filter(conn => conn.googleId === googleId && conn.res)
   
   if (connections.length > 0) {
-    const updateData = {
-      type: 'userData',
-      data: {
-        steps: data.steps,
-        weight: data.weight,
-        lastSync: data.lastSync
-      }
-    }
-    
     connections.forEach(conn => {
-      try {
-        if (conn.res && !conn.res.destroyed && !conn.res.closed) {
-          conn.res.write(`data: ${JSON.stringify(updateData)}\n\n`)
-          conn.lastSent = {
-            steps: data.steps,
-            weight: data.weight,
-            lastSync: data.lastSync
-          }
-          console.log(`📡 Broadcasted update to ${googleId}`)
-        } else {
-          // Connection is dead, find and remove it
-          const connectionId = Array.from(activeConnections.entries())
-            .find(([_, c]) => c.googleId === googleId && c.res === conn.res)?.[0]
-          if (connectionId) {
-            activeConnections.delete(connectionId)
-          }
-        }
-      } catch (error) {
-        // ECONNRESET/EPIPE are normal when client disconnects
-        if (error.code !== 'ECONNRESET' && error.code !== 'EPIPE') {
-          console.error(`Error broadcasting to ${googleId}:`, error)
-        }
-        // Remove broken connection
+      if (!conn.res.destroyed && !conn.res.closed) {
+        sendUserData(conn, data)
+        console.log(`📡 Broadcasted update to ${googleId}`)
+      } else {
+        // Connection is dead, find and remove it
         const connectionId = Array.from(activeConnections.entries())
-          .find(([_, c]) => c.googleId === googleId && c.res === conn.res)?.[0]
+          .find(([, c]) => c.res === conn.res)?.[0]
         if (connectionId) {
           activeConnections.delete(connectionId)
         }

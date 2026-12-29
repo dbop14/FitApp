@@ -29,6 +29,7 @@ class OuraError extends Error {
     super(message);
     this.kind = kind;
     this.lastError = LAST_ERROR[kind];
+    this.fromSource = true; // Oura's answer, not a mistake in FitApp
   }
 }
 
@@ -145,4 +146,4 @@ async function revokeAccess(gone) {
   }
 }
 
-module.exports = { OuraError, ouraRequest, buildAuthUrl, consumeState, exchangeCode, ensureValidOuraToken, revokeAccess };
+module.exports = { TOKEN_FIELDS, OuraError, ouraRequest, buildAuthUrl, consumeState, exchangeCode, ensureValidOuraToken, revokeAccess };

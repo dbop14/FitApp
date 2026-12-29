@@ -120,7 +120,7 @@ const PrivacyPolicy = () => {
 
           <h3 className="text-lg font-semibold text-ink mt-6 mb-2">2.6 On Your Device and in Our Logs</h3>
           <p>
-            The app keeps a copy of some of your data on your device, such as your steps, weight and recent chat, so that it loads faster. Our server also keeps technical logs to find and fix problems. These can contain your steps and weight.
+            The app keeps a copy of some of your data on your device, such as your steps, weight and recent chat, so that it loads faster. Our server also keeps technical logs to find and fix problems. They don't record your steps, weight or points, unless you still sync from Google Fit or Fitbit. Older logs, from before we stopped recording these, can contain them.
           </p>
         </section>
 
@@ -213,7 +213,7 @@ const PrivacyPolicy = () => {
             <li><strong>Account:</strong> Kept until you ask us to delete it (see Section 8)</li>
             {/* Add the backup retention period to the next line once the maintainer has given it (#52). */}
             <li><strong>Backups:</strong> Backups of FitApp may keep deleted data for a while after you delete it</li>
-            <li><strong>Technical logs:</strong> Deleting your data in the app doesn't remove steps and weights that are already in our logs</li>
+            <li><strong>Technical logs:</strong> Deleting your data in the app doesn't remove steps, weights and points that are already in our logs (see Section 2.6)</li>
           </ul>
         </section>
 

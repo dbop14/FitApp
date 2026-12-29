@@ -317,6 +317,57 @@ test('both scheduled syncs include Oura, and its steps count in a Classic and a 
   assert.equal(await points('classic'), 2);
 });
 
+// --- activity: Oura reports none until #50 --------------------------------------------
+
+const ACTIVITY = { effortPoints: 40, moderateMinutes: 10, vigorousMinutes: 15, strengthSessions: 1 };
+const NO_ACTIVITY = { effortPoints: undefined, moderateMinutes: undefined, vigorousMinutes: undefined, strengthSessions: undefined };
+const activity = (row) => Object.fromEntries(Object.keys(ACTIVITY).map((f) => [f, row[f]]));
+const seedDay = (n, fields) => FitnessHistory.create({ userId: 'u1', date: new Date(`${daysAgo(n)}T00:00:00`), ...fields });
+
+test('connecting and syncing Oura replace another source\'s steps on open days, never its activity', async () => {
+  await user({ dataSource: 'whoop', whoopRefreshToken: 'w' });
+  await seedDay(1, { steps: 7000, stepsSource: 'whoop', activitySource: 'whoop', ...ACTIVITY });
+  await seedDay(2, { steps: 7000, source: 'whoop', ...ACTIVITY }); // from before each part had its own origin
+  await seedDay(3, { steps: 7000, stepsSource: 'whoop', activitySource: 'whoop', ...ACTIVITY }); // Oura has nothing for it
+  oura.days = { [today()]: 100, [daysAgo(1)]: 9000, [daysAgo(2)]: 9000 };
+  assert.equal((await connect()).oura, 'connected');
+  await syncsDone();
+  const check = async () => {
+    const days = await history();
+    for (const [n, steps, source] of [[1, 9000, 'oura'], [2, 9000, 'oura'], [3, 7000, 'whoop']]) {
+      const day = days[daysAgo(n)];
+      assert.deepEqual([day.steps, day.stepsSource, day.activitySource], [steps, source, 'whoop'], `${n} days ago`);
+      assert.deepEqual(activity(day), ACTIVITY);
+    }
+    assert.deepEqual(activity(days[today()]), NO_ACTIVITY, 'unknown, not 0');
+    assert.equal(days[today()].activitySource, undefined);
+  };
+  await check();
+  await health.syncHealthHistory(await stored(), { days: 4 });
+  await check();
+});
+
+for (const gone of ['whoop', 'oura']) {
+  test(`after moving to Oura, deleting ${gone} data takes only ${gone === 'oura' ? 'the steps' : 'the activity'} of a shared day`, async () => {
+    await user({ dataSource: 'whoop', whoopRefreshToken: 'w' });
+    await seedDay(1, { steps: 7000, stepsSource: 'whoop', activitySource: 'whoop', ...ACTIVITY });
+    oura.days = { [daysAgo(1)]: 9000 };
+    oura.personal = { id: 'made-up', weight: null };
+    await connect();
+    await syncsDone();
+    await User.updateOne({ googleId: 'u1' }, { $unset: { whoopRefreshToken: '' } }); // nothing to revoke
+    assert.equal((await call('DELETE', `/api/source-data/${gone}`)).status, 200);
+    const day = (await history())[daysAgo(1)];
+    if (gone === 'oura') {
+      assert.deepEqual([day.steps, day.stepsSource, day.activitySource], [null, undefined, 'whoop']);
+      assert.deepEqual(activity(day), ACTIVITY);
+    } else {
+      assert.deepEqual([day.steps, day.stepsSource, day.activitySource], [9000, 'oura', undefined]);
+      assert.deepEqual(activity(day), NO_ACTIVITY);
+    }
+  });
+}
+
 // --- weight ----------------------------------------------------------------------
 
 const syncOn = async (ymd) => health.syncHealthHistory(await stored(), { now: at(ymd) });
@@ -660,4 +711,48 @@ test('nothing Oura sends or FitApp uses to connect ends up in the logs', async (
   }
   assert.match(out, /connected Oura/);
   assert.doesNotMatch(out, /ou-access|ou-refresh|oura-secret|good-code|wrong-code|person-id|81\.5|179\.7/);
+});
+
+test('steps, weights and points of someone on Oura never end up in the logs', async () => {
+  // Made-up numbers that can't appear for another reason.
+  const [steps, typed, starting] = [14327, 183.7, 197.3];
+  const lost = (((starting - typed) / starting) * 100).toFixed(1);
+  await connected({ steps, weight: 176.4 });
+  oura.days = { [today()]: steps, [daysAgo(1)]: 13579 };
+  const ids = [];
+  for (const scoringMode of ['classic', 'v2']) {
+    const c = await Challenge.create({ name: scoringMode, scoringMode, startDate: daysAgo(10), endDate: daysAgo(-20), stepGoal: 10000, participants: ['u1'], admin: 'u1' });
+    await ChallengeParticipant.create({ challengeId: String(c._id), userId: 'u1', startingWeight: starting });
+    ids.push(String(c._id));
+  }
+  const levels = ['log', 'info', 'warn', 'error'];
+  const original = levels.map((l) => console[l]);
+  let out = '';
+  for (const l of levels) console[l] = (...args) => { out += `${require('node:util').format(...args)}\n`; };
+  try {
+    const ok = async (...args) => assert.equal((await call(...args)).status, 200, args[1]);
+    await userdata();
+    await ok('GET', '/api/user-data/u1');
+    await ok('POST', '/api/sync-step-points', {});
+    for (const id of ids) {
+      await ok('PUT', `/api/challenge/${id}/participant/u1/weight`, { weight: typed, date: today() });
+      await ok('POST', `/api/update-participant/${id}/u1`, {});
+      await ok('GET', `/api/leaderboard/${id}`);
+    }
+    await ok('POST', '/api/save-user', { googleId: 'u1', name: 'A', steps, weight: typed });
+    await ok('POST', '/api/user/userdata', { googleId: 'u1', name: 'A', weight: typed, challengeIds: ids });
+    await require('../scripts/backfillStepHistoryAndPoints')();
+    for (const [path, weight] of [['add-historical-weight', typed], ['update-starting-weight', starting]]) {
+      const res = await fetch(`${app.base}/api/admin/${path}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sign('admin-google-id')}` },
+        body: JSON.stringify({ userId: 'u1', challengeId: ids[0], weight, startingWeight: weight, date: daysAgo(2) }),
+      });
+      assert.equal(res.status, 200, path);
+    }
+  } finally {
+    levels.forEach((l, i) => { console[l] = original[i]; });
+  }
+  const leaks = out.split('\n').filter((line) => (
+    /14,?327|13,?579|183\.7|197\.3|176\.4|\d(\.\d+)?% lost|\d+ (step|weight loss|total)? ?points?\b|oints: \d/i.test(line) || line.includes(lost)));
+  assert.deepEqual(leaks, []);
 });

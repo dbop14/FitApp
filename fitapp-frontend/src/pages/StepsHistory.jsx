@@ -154,7 +154,7 @@ const StepsHistory = () => {
             const dateKey = entryDate.toISOString().split('T')[0]
             
             // Only update if this day was missing and we found data
-            if (dayMap.has(dateKey) && dayMap.get(dateKey).steps === 0 && entry.steps > 0) {
+            if (dayMap.has(dateKey) && !dayMap.get(dateKey).steps && entry.steps > 0) {
               const isToday = entryDate.toDateString() === today.toDateString()
               dayMap.set(dateKey, {
                 date: entryDate,
@@ -301,13 +301,13 @@ const StepsHistory = () => {
           const dayMap = new Map()
           const today = new Date()
           
-          // Initialize all days in range with 0 steps
+          // Until a source reports steps, a day is missing (null), which isn't 0 steps
           for (let d = new Date(currentDateRange.start); d <= currentDateRange.end; d.setDate(d.getDate() + 1)) {
             const dateKey = d.toISOString().split('T')[0]
             const isToday = d.toDateString() === today.toDateString()
             dayMap.set(dateKey, {
               date: new Date(d),
-              steps: 0,
+              steps: null,
               isToday
             })
           }
@@ -326,10 +326,10 @@ const StepsHistory = () => {
             }
           })
           
-          // Find missing days (days with 0 steps that are not today)
+          // Find missing days (days without steps that are not today)
           const missingDays = []
           dayMap.forEach((dayData, dateKey) => {
-            if (dayData.steps === 0 && !dayData.isToday) {
+            if (!dayData.steps && !dayData.isToday) {
               missingDays.push(dayData.date.getTime())
             }
           })
@@ -473,7 +473,7 @@ const StepsHistory = () => {
   }
 
   const { maxSteps, bars } = getChartData()
-  const todaySteps = historyData.find(d => d.isToday)?.steps || 0
+  const todaySteps = historyData.find(d => d.isToday)?.steps ?? null
   
   // Use selected day or default to today
   const rawDisplayDay = selectedDay || historyData.find(d => d.isToday) || { date: new Date(), steps: todaySteps, isToday: true }
@@ -489,20 +489,22 @@ const StepsHistory = () => {
     setSelectedDay(bar)
   }
 
+  const isMissing = displayDay.steps === null || displayDay.steps === undefined
+  const stepsText = (steps) => (steps === null || steps === undefined ? 'no step data' : `${steps.toLocaleString()} steps`)
   const selectedDayDate = selectedDay?.date instanceof Date ? selectedDay.date : selectedDay?.date ? new Date(selectedDay.date) : null
   const chartBars = bars.map((bar, idx) => {
     const d = bar.date instanceof Date ? bar.date : new Date(bar.date)
     const kind = bar.barColor === '#9ca3af' ? 'muted' : bar.barColor === '#10b981' ? 'met' : 'under'
     return {
       key: d.toDateString(),
-      value: bar.steps || 0,
+      value: bar.steps ?? null,
       kind,
       isToday: bar.isToday,
       isSelected: selectedDayDate ? d.toDateString() === selectedDayDate.toDateString() : bar.isToday,
       topLabel: d.getDate(),
       bottomLabel: viewMode === 'W' ? d.toLocaleDateString('en-US', { weekday: 'short' }) : d.toLocaleDateString('en-US', { month: 'short' }),
       showLabel: viewMode === 'W' || idx % 7 === 0,
-      ariaLabel: `${d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}: ${(bar.steps || 0).toLocaleString()} steps`,
+      ariaLabel: `${d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}: ${stepsText(bar.steps)}`,
     }
   })
   const nextDisabled = dateRangeOffset <= 0 && currentDateRange.end >= new Date()
@@ -528,10 +530,10 @@ const StepsHistory = () => {
                   {displayDay.isToday ? 'Today' : displayDay.date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}
                 </p>
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="text-4xl font-bold tracking-tight text-white">{displayDay.steps.toLocaleString()}</span>
-                  <span className="text-sm text-blue-100">steps</span>
+                  <span className="text-4xl font-bold tracking-tight text-white">{isMissing ? '–' : displayDay.steps.toLocaleString()}</span>
+                  <span className="text-sm text-blue-100">{isMissing ? `No step data${displayDay.isToday ? ' yet' : ''}` : 'steps'}</span>
                 </div>
-                {stepGoal > 0 && (
+                {stepGoal > 0 && !isMissing && (
                   <>
                     <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-[rgb(255_255_255/0.2)]">
                       <div className="h-full rounded-full bg-[#fff]" style={{ width: `${goalPct}%` }} />
@@ -626,6 +628,9 @@ const StepsHistory = () => {
               <div className="mt-3 flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-xs text-ink-muted">
                 <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-teal-500" />Goal met</span>
                 <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-blue-500" />Under goal</span>
+                {bars.some((b) => b.steps === null) && (
+                  <span className="flex items-center gap-1.5"><span className="h-0.5 w-2.5 rounded bg-[rgb(var(--ink-subtle))]" />No data</span>
+                )}
                 {activeChallenge?.startDate && (
                   <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-[rgb(var(--line-strong))]" />Before challenge</span>
                 )}

@@ -29,9 +29,9 @@ async function saveIfConnected(user, source) {
 }
 
 // Why the source refused the last sync, for the reconnect banner and the settings page.
+const lastErrorField = (source) => `${FIELD_PREFIX[source]}LastError`;
 async function recordError(user, source, lastError) {
-  const field = `${FIELD_PREFIX[source]}LastError`;
-  await User.updateOne({ googleId: user.googleId, ...stillConnected(user, source) }, { $set: { [field]: lastError } });
+  await User.updateOne({ googleId: user.googleId, ...stillConnected(user, source) }, { $set: { [lastErrorField(source)]: lastError } });
 }
 
-module.exports = { stillConnected, saveIfConnected, recordError };
+module.exports = { stillConnected, saveIfConnected, recordError, lastErrorField };

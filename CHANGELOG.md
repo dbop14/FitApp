@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without a sign-in.
 
 ### Security
+- The logs no longer contain steps, weights or points, except while syncing from Google Fit or Fitbit. Logs
+  written before this change may still contain them; the privacy policy says so.
 - Access and refresh tokens of every Data Source and Legacy Source are encrypted in the database. The
   backend needs a `TOKEN_ENCRYPTION_KEY` to start: see `production/README.md`. After deploying, back up
   MongoDB and run `node scripts/encryptTokens.js --apply` in the backend container once, to encrypt
@@ -45,6 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Challenge photos must really be JPG, PNG, GIF or WebP images; the file's name and label are ignored.
 
 ### Fixed
+- A day without step data shows as missing, not as 0 steps, on the Dashboard and in Steps History, for every source.
+- Two sources connected at the same moment can no longer both use the one switch a Challenge allows: only one
+  connects, and the other is refused.
 - The privacy policy and terms give the date they last changed, not today's date. The older copy at
   `/privacy-policy.html` is gone, and that address leads to the current policy.
 - An installed app updates itself when it is opened or returned to, without being deleted and reinstalled
