@@ -12,7 +12,9 @@ const ChallengeParticipant = require('../../models/ChallengeParticipant');
 const Challenge = require('../../models/Challenge');
 const FitnessHistory = require('../../models/FitnessHistory');
 const SourceLock = require('../../models/SourceLock');
+const User = require('../../models/User');
 const { getHealthSourceName, todayYmd } = require('./index');
+const { takeTurn } = require('./legacyStorage');
 const { startOfDay, challengeDay, isPastOfficialAt } = require('../scoring/officialResult');
 
 // The one-time move. A current source has no entry, so it can't move again.
@@ -92,6 +94,29 @@ async function moveLocks(googleId, toSource, now = new Date()) {
   return ids.length;
 }
 
+// Make `toSource` the User's active source, if their locks allow it, and move those locks.
+// `prepare(user)` sets what else changes, such as new tokens; if it throws, nothing is saved.
+// -> { ok, locks, upgrade, message, user }
+//
+// All of it in the User's turn and on the User as stored now: of two sources connected at
+// the same time, both could otherwise pass the check. Don't ask a source anything in `prepare`.
+async function switchSource(googleId, toSource, prepare = () => {}) {
+  const done = await takeTurn(googleId);
+  try {
+    const lock = await checkSwitch(googleId, toSource);
+    if (!lock.ok) return lock;
+    const user = await User.findOne({ googleId });
+    if (!user) throw new Error('User not found');
+    prepare(user);
+    user.dataSource = toSource;
+    await user.save();
+    if (lock.upgrade) await moveLocks(googleId, toSource);
+    return { ...lock, user };
+  } finally {
+    done();
+  }
+}
+
 // Is `source` the locked source of an active v2 challenge for this user?
 async function isLockedTo(googleId, source, now = new Date(), { session = null } = {}) {
   return (await getActiveLocks(googleId, now, { session })).some((l) => l.lockedSource === source);
@@ -110,7 +135,6 @@ async function keepLockAfterLeaving(participant) {
   if (!challenge || challenge.scoringMode !== 'v2') return;
   let { lockedSource } = participant;
   if (!lockedSource) { // joined before locking existed and not recounted since
-    const User = require('../../models/User');
     const user = await User.findOne({ googleId: userId }).select('dataSource oauthType').lean();
     if (!user) return;
     lockedSource = sourceToLock(user);
@@ -124,4 +148,4 @@ async function keptLock(challengeId, userId) {
   return kept ? kept.lockedSource : null;
 }
 
-module.exports = { keepLockAfterLeaving, keptLock, getActiveLocks, checkSwitch, moveLocks, isLockedTo, sourceToLock, sourceLabel, UPGRADES };
+module.exports = { keepLockAfterLeaving, keptLock, getActiveLocks, checkSwitch, switchSource, moveLocks, isLockedTo, sourceToLock, sourceLabel, UPGRADES };

@@ -38,11 +38,11 @@ async function buildAuthUrl(user) {
 // One use only: the state is cleared once found.
 async function consumeState(state) {
   if (!/^[A-Za-z0-9]{8}$/.test(String(state || ''))) return null;
-  const user = await User.findOne({ whoopOAuthState: state, whoopOAuthStateExpiry: { $gt: new Date() } });
-  if (!user) return null;
-  user.whoopOAuthState = undefined;
-  user.whoopOAuthStateExpiry = undefined;
-  return user;
+  return User.findOneAndUpdate(
+    { whoopOAuthState: state, whoopOAuthStateExpiry: { $gt: new Date() } },
+    { $unset: { whoopOAuthState: '', whoopOAuthStateExpiry: '' } },
+    { new: true },
+  );
 }
 
 async function tokenRequest(body) {

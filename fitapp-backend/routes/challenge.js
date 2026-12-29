@@ -515,7 +515,6 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
     }
 
     // Update the participant's last weight
-    const oldLastWeight = participant.lastWeight;
     participant.lastWeight = weightValue;
     
     // Determine the date to use: use provided date (user's local date) or fall back to server date
@@ -594,9 +593,9 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
       const oldStartingWeight = participant.startingWeight;
       participant.startingWeight = weightValue;
       if (oldStartingWeight !== weightValue) {
-        console.log(`✅ ${oldStartingWeight ? 'Updated' : 'Set'} starting weight on first weigh-in day: ${oldStartingWeight || 'null'} → ${weightValue} lbs`);
+        console.log(`✅ ${oldStartingWeight ? 'Updated' : 'Set'} starting weight on first weigh-in day`);
       } else {
-        console.log(`✅ Starting weight confirmed on first weigh-in day: ${weightValue} lbs`);
+        console.log('✅ Starting weight confirmed on first weigh-in day');
       }
     }
     
@@ -629,14 +628,12 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
       const stepPoints = participant.stepGoalPoints || 0;
       participant.points = stepPoints + weightLossPoints;
       
-      console.log(`✅ Weight loss points calculated: ${weightLossPoints} (${totalPercentLost.toFixed(2)}% lost)`);
-      console.log(`📊 Total points: ${stepPoints} step points + ${weightLossPoints} weight loss = ${participant.points} total`);
-      console.log(`📊 Weight update: ${oldLastWeight || 'null'} → ${weightValue} lbs (starting: ${participant.startingWeight} lbs)`);
+      console.log('✅ Weight loss points calculated');
     } else {
       // No starting weight - only step points count
       const stepPoints = participant.stepGoalPoints || 0;
       participant.points = stepPoints;
-      console.log(`📊 Weight updated: ${weightValue.toFixed(1)} lbs (points: ${stepPoints} step points, no starting weight yet)`);
+      console.log('📊 Weight updated (no starting weight yet)');
     }
 
     
@@ -679,7 +676,7 @@ router.put('/:challengeId/participant/:userId/weight', requireSelf, requireParti
       await participant.save();
     }
 
-    console.log(`✅ Updated weight for participant ${userId} in challenge ${challengeId}: ${weightValue} lbs`);
+    console.log(`✅ Updated weight for participant ${userId} in challenge ${challengeId}`);
 
     // Tell the Challenge about the weigh-in: the app's chat first, then Matrix if it has a room (ADR-0005)
     if (!notCounted) {

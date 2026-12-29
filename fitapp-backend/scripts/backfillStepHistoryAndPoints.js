@@ -389,8 +389,6 @@ async function recalcStepPointsForParticipant(participant, challenge) {
     lastStepDate = goalDates[goalDates.length - 1];
   }
 
-  const oldStepPoints = participant.stepGoalPoints || 0;
-  const oldWeightLossPoints = participant.weightLossPoints || 0;
   
   // Recalculate weight loss points based on the most recent weight in history
   // This ensures that even if Sync messed up the weight loss calc, Backfill fixes it
@@ -431,13 +429,7 @@ async function recalcStepPointsForParticipant(participant, challenge) {
 
   await participant.save();
 
-  console.log(`✅ Recalculated points for user ${participant.userId} in challenge ${challenge.name}:`, {
-    oldStepPoints,
-    newStepPoints,
-    oldWeightLossPoints: oldWeightLossPoints,
-    newWeightLossPoints,
-    totalPoints: newTotalPoints
-  });
+  console.log(`✅ Recalculated points for user ${participant.userId} in challenge ${challenge.name}`);
 }
 
 async function backfillStepHistoryAndPoints() {

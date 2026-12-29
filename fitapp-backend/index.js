@@ -52,6 +52,7 @@ const Challenge = require('./models/Challenge');
 const User = require('./models/User');
 const ChallengeParticipant = require('./models/ChallengeParticipant');
 const FitnessHistory = require('./models/FitnessHistory');
+const { shownSteps } = require('./services/health');
 const { hasTypedWeight, TYPED_WEIGHT, syncedDay, uploadedWeightSource, moveTypedWeight } = require('./services/health/dayOrigins');
 const { storing, hasDeleted, refuseDeleted } = require('./services/health/legacyStorage');
 
@@ -1822,10 +1823,10 @@ app.get('/api/user-data/:googleId', authenticateJWT, requireSelf, async (req, re
       return res.status(404).json({ error: 'User not found' });
     }
 
-    console.log(`📊 Retrieved user data for ${redactEmail(user.email)}: steps=${user.steps}, weight=${user.weight}, lastSync=${user.lastSync}`);
+    console.log(`📊 Retrieved user data for ${redactEmail(user.email)}: lastSync=${user.lastSync}`);
     
     res.json({ 
-      steps: user.steps, 
+      steps: await shownSteps(googleId, user.steps), 
       weight: user.weight, 
       lastSync: user.lastSync 
     });
@@ -1926,7 +1927,7 @@ app.get('/api/user-challenges/:googleId', authenticateJWT, requireSelf, async (r
             weightLossPoints: 0
           });
           await newParticipant.save();
-          console.log(`✅ Created ChallengeParticipant record for ${redactEmail(user.email)} in "${challenge.name}" with startingWeight: ${startingWeightToSet || 'null (will be set on first weigh-in day)'}, lastWeight: ${lastWeightToSet || 'null'}`);
+          console.log(`✅ Created ChallengeParticipant record for ${redactEmail(user.email)} in "${challenge.name}"${startingWeightToSet ? '' : ' (starting weight will be set on the first weigh-in day)'}`);
           
           // Add to participants array for this query
           participants.push(newParticipant);
@@ -2019,7 +2020,7 @@ app.get('/api/user-rank/:googleId', authenticateJWT, requireSelf, async (req, re
     // Calculate average rank
     const averageRank = rankCount > 0 ? Math.round(totalRank / rankCount) : null;
     
-    console.log(`🏆 User ${googleId} average rank: ${averageRank} out of ${totalParticipants} total participants across ${rankCount} challenges`);
+    console.log(`🏆 User ${googleId}: average rank worked out across ${rankCount} challenges`);
     
     res.json({ 
       rank: averageRank,
@@ -2082,11 +2083,11 @@ app.post('/api/update-participant/:challengeId/:googleId', authenticateJWT, requ
         
         if (mostRecentWeight && mostRecentWeight.weight) {
           participant.lastWeight = mostRecentWeight.weight;
-          console.log(`📊 Set lastWeight from history in update-participant: ${mostRecentWeight.weight} lbs (from ${mostRecentWeight.date})`);
+          console.log(`📊 Set lastWeight from history in update-participant (from ${mostRecentWeight.date})`);
         } else {
           // Fallback to startingWeight if no history
           participant.lastWeight = participant.startingWeight;
-          console.log(`📊 Set lastWeight to startingWeight (no history found): ${participant.startingWeight} lbs`);
+          console.log(`📊 Set lastWeight to startingWeight (no history found)`);
         }
       }
       
@@ -2155,7 +2156,7 @@ app.post('/api/update-participant/:challengeId/:googleId', authenticateJWT, requ
 
     await participant.save();
 
-    console.log(`✅ Updated participant data for ${redactEmail(user.email)} in challenge ${challengeId}: weight=${participant.lastWeight}, steps=${participant.lastStepCount}`);
+    console.log(`✅ Updated participant data for ${redactEmail(user.email)} in challenge ${challengeId}`);
 
     res.json({ 
       message: 'Participant data updated successfully',
@@ -2279,7 +2280,7 @@ app.post('/api/save-user', authenticateJWT, (req, res) => storing(async (startSt
       { upsert: true, new: true }
     );
 
-    console.log(`✅ Saved user data for ${redactEmail(email)} (${googleId}) with picture: ${picture ? 'yes' : 'no'}, steps: ${steps}, weight: ${weight}`);
+    console.log(`✅ Saved user data for ${redactEmail(email)} (${googleId}) with picture: ${picture ? 'yes' : 'no'}`);
     
     // Store historical data - use provided date or default to today
     if (steps !== undefined || weight !== undefined) {
@@ -2293,7 +2294,7 @@ app.post('/api/save-user', authenticateJWT, (req, res) => storing(async (startSt
         }),
         { upsert: true }
       );
-      console.log(`📊 Stored fitness history for ${redactEmail(email)} on ${targetDate.toISOString()}: steps=${steps}, weight=${weight}`);
+      console.log(`📊 Stored fitness history for ${redactEmail(email)} on ${targetDate.toISOString()}`);
     }
     
     // Calculate challenge points if steps and weight are provided
@@ -2329,11 +2330,11 @@ app.post('/api/save-user', authenticateJWT, (req, res) => storing(async (startSt
             
             if (mostRecentWeight && mostRecentWeight.weight) {
               participant.lastWeight = mostRecentWeight.weight;
-              console.log(`📊 Set lastWeight from history in save-user: ${mostRecentWeight.weight} lbs (from ${mostRecentWeight.date})`);
+              console.log(`📊 Set lastWeight from history in save-user (from ${mostRecentWeight.date})`);
             } else if (weight !== undefined && weight !== null && weight > 0) {
               // Fallback to current weight if no history
               participant.lastWeight = weight;
-              console.log(`📊 Set lastWeight from current weight in save-user: ${weight} lbs (no history found)`);
+              console.log(`📊 Set lastWeight from current weight in save-user (no history found)`);
             }
           }
           
@@ -2360,11 +2361,10 @@ app.post('/api/save-user', authenticateJWT, (req, res) => storing(async (startSt
               
               if (pointsDifference > 0) {
                 pointsEarned += pointsDifference;
-                console.log(`🏆 Weight loss points updated: +${pointsDifference} (${totalPercentLost.toFixed(2)}% lost, ${totalWeightLost.toFixed(1)} lbs)`);
+                console.log('🏆 Weight loss points went up');
               } else {
-                console.log(`📊 Weight loss points updated: ${pointsDifference} (${totalPercentLost.toFixed(2)}% lost, weight may have increased)`);
+                console.log('📊 Weight loss points went down');
               }
-              console.log(`📊 Total points: ${stepPoints} step points + ${expectedWeightLossPoints} weight loss = ${participant.points} total`);
             } else {
               // Weight loss points unchanged, but ensure total points are correct
               const stepPoints = participant.stepGoalPoints || 0;
@@ -2381,13 +2381,9 @@ app.post('/api/save-user', authenticateJWT, (req, res) => storing(async (startSt
           const stepGoalNum = getStepGoal(challenge);
           
           console.log(`🔍 Step goal check for ${redactEmail(email)}:`, {
-            steps,
-            stepGoal: stepGoalNum,
-            reachedGoal: steps >= stepGoalNum,
             lastStepPointTime: lastStepPointTime?.toISOString(),
             canEarnPoint,
-            hoursSinceLastPoint: lastStepPointTime ? ((now.getTime() - lastStepPointTime.getTime()) / (1000 * 60 * 60)).toFixed(2) : 'N/A',
-            currentStepPoints: participant.stepGoalPoints || 0
+            hoursSinceLastPoint: lastStepPointTime ? ((now.getTime() - lastStepPointTime.getTime()) / (1000 * 60 * 60)).toFixed(2) : 'N/A'
           });
           
           // Update step count regardless of goal achievement
@@ -2412,9 +2408,7 @@ app.post('/api/save-user', authenticateJWT, (req, res) => storing(async (startSt
             participant.points = stepPoints + weightLossPoints;
             
             pointsEarned += 1;
-            console.log(`🏆 Step goal achieved! +1 point (${steps.toLocaleString()} steps >= ${stepGoalNum.toLocaleString()} goal)`);
-            console.log(`📊 Updated: ${participant.stepGoalPoints} step points, ${participant.stepGoalDaysAchieved} days achieved`);
-            console.log(`📊 Total points: ${participant.points} (${stepPoints} step + ${weightLossPoints} weight loss)`);
+            console.log(`🏆 Step goal achieved! +1 point`);
           } else if (!canEarnPoint && steps >= stepGoalNum) {
             console.log('✅ Step goal met but point already awarded today');
             // Still update total points to ensure consistency
@@ -2422,8 +2416,7 @@ app.post('/api/save-user', authenticateJWT, (req, res) => storing(async (startSt
             const weightLossPoints = participant.weightLossPoints || 0;
             participant.points = stepPoints + weightLossPoints;
           } else if (steps < stepGoalNum) {
-            const remaining = stepGoalNum - steps;
-            console.log(`📊 Step progress: ${steps.toLocaleString()}/${stepGoalNum.toLocaleString()} (${remaining.toLocaleString()} remaining) - Goal NOT met, no point awarded`);
+            console.log('📊 Goal NOT met, no point awarded');
             // Ensure points are correct even when goal not met
             const stepPoints = participant.stepGoalPoints || 0;
             const weightLossPoints = participant.weightLossPoints || 0;
@@ -2439,7 +2432,7 @@ app.post('/api/save-user', authenticateJWT, (req, res) => storing(async (startSt
         });
       }
       
-      console.log(`📊 Points updates for ${redactEmail(email)}:`, pointsUpdates);
+      console.log(`📊 Points checked for ${redactEmail(email)} in ${pointsUpdates.length} challenge(s)`);
     }
     
     // Broadcast update via SSE if steps or weight changed
@@ -2890,7 +2883,7 @@ app.post('/api/sync-step-points', authenticateJWT, requireUser, async (req, res)
             challengeResult.newPoints = participation.points;
             userResult.pointsEarned += 1;
             
-            console.log(`🏆 ${redactEmail(user.email)} earned step goal point in "${challenge.name}" (${user.steps} >= ${stepGoalNum})`);
+            console.log(`🏆 ${redactEmail(user.email)} earned step goal point in "${challenge.name}"`);
           } else if (!canEarnPoint && stepGoalMet) {
             console.log(`✅ ${redactEmail(user.email)} already got step point today for "${challenge.name}"`);
             // Still update total points to ensure consistency
@@ -2898,7 +2891,7 @@ app.post('/api/sync-step-points', authenticateJWT, requireUser, async (req, res)
             const weightLossPoints = participation.weightLossPoints || 0;
             participation.points = stepPoints + weightLossPoints;
           } else {
-            console.log(`📊 ${redactEmail(user.email)} hasn't reached step goal for "${challenge.name}" (${user.steps}/${stepGoalNum}) - Goal NOT met, no point awarded`);
+            console.log(`📊 ${redactEmail(user.email)} hasn't reached step goal for "${challenge.name}" - Goal NOT met, no point awarded`);
           }
           
           // Ensure total points are correct even if no new point was earned
@@ -3014,7 +3007,7 @@ app.post('/api/admin/add-today-step-point', authenticateJWT, requireAdmin, async
     
     await participant.save();
     
-    console.log(`✅ Added step point for ${redactEmail(userEmail)}: ${oldPoints} -> ${participant.points}`);
+    console.log(`✅ Added step point for ${redactEmail(userEmail)}`);
     
     res.json({
       message: 'Step point added successfully',
@@ -3297,8 +3290,8 @@ app.post('/api/admin/add-historical-weight', authenticateJWT, requireAdmin, asyn
       hour12: true 
     });
     
-    console.log(`📊 [HISTORICAL WEIGHT LOG] On ${dateStr}, ${userName} logged a weight of ${weight} lbs`);
-    console.log(`📊 Adding historical weight entry for ${userName} (${userId}): ${weight} lbs on ${date.toISOString()}`);
+    console.log(`📊 [HISTORICAL WEIGHT LOG] On ${dateStr}, ${userName} logged a weight`);
+    console.log(`📊 Adding historical weight entry for ${userName} (${userId}) on ${date.toISOString()}`);
     
     // Normalize date to start of day for FitnessHistory
     const normalizedDate = FitnessHistory.normalizeDate(date);
@@ -3320,13 +3313,12 @@ app.post('/api/admin/add-historical-weight', authenticateJWT, requireAdmin, asyn
       { upsert: true, new: true }
     );
     
-    console.log(`✅ Added FitnessHistory entry for ${date.toISOString()}: ${historyEntry.weight} lbs`);
+    console.log(`✅ Added FitnessHistory entry for ${date.toISOString()}`);
     
     // Update all ChallengeParticipant records for this user to use 194.6 as lastWeight
     const participants = await ChallengeParticipant.find({ userId: userId });
     
     for (const participant of participants) {
-      const oldWeight = participant.lastWeight;
       participant.lastWeight = weight;
       
       // Recalculate weight loss points if starting weight exists
@@ -3341,18 +3333,17 @@ app.post('/api/admin/add-historical-weight', authenticateJWT, requireAdmin, asyn
       }
       
       await participant.save();
-      console.log(`✅ Updated ChallengeParticipant lastWeight: ${oldWeight} → ${weight} lbs (challenge: ${participant.challengeId})`);
+      console.log(`✅ Updated ChallengeParticipant lastWeight (challenge: ${participant.challengeId})`);
     }
     
     // Also update User model (user already fetched above)
     if (user) {
-      const oldUserWeight = user.weight;
       user.weight = weight;
       await user.save();
-      console.log(`✅ Updated User model weight: ${oldUserWeight} → ${weight} lbs`);
+      console.log(`✅ Updated User model weight`);
     }
     
-    console.log(`✅ [HISTORICAL WEIGHT LOG COMPLETE] Successfully logged weight of ${weight} lbs for ${userName} on ${dateStr}`);
+    console.log(`✅ [HISTORICAL WEIGHT LOG COMPLETE] Successfully logged weight for ${userName} on ${dateStr}`);
     
     res.json({
       success: true,
@@ -3384,7 +3375,7 @@ app.post('/api/admin/update-starting-weight', authenticateJWT, requireAdmin, asy
       return res.status(400).json({ error: 'Invalid starting weight: must be a positive number' });
     }
     
-    console.log(`📊 Updating starting weight for user ${userId} in challenge ${challengeId} to ${weightValue} lbs`);
+    console.log(`📊 Updating starting weight for user ${userId} in challenge ${challengeId}`);
     
     // Find the participant
     const participant = await ChallengeParticipant.findOne({
@@ -3422,7 +3413,7 @@ app.post('/api/admin/update-starting-weight', authenticateJWT, requireAdmin, asy
     
     await participant.save();
     
-    console.log(`✅ Updated starting weight: ${oldStartingWeight} → ${weightValue} lbs for user ${userId} in challenge ${challengeId}`);
+    console.log(`✅ Updated starting weight for user ${userId} in challenge ${challengeId}`);
     
     res.json({
       success: true,

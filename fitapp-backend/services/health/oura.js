@@ -88,8 +88,8 @@ async function getWeights(user, startYmd, endYmd) {
   return [{ date: endYmd, time: new Date().toISOString(), weightLbs: Math.round((weight / KG_PER_LB) * 10) / 10, undated: true }];
 }
 
-// Not built yet: #50.
-const getWorkouts = async () => [];
+// Not built yet: #50. null, unlike [], leaves the activity another source recorded alone.
+const getWorkouts = async () => null;
 
 // --- Connect-time check --------------------------------------------------------------
 

@@ -71,7 +71,8 @@ function ouraMembershipLapsed(user) {
   return getHealthSource(user)?.name === 'oura' && user.ouraLastError === 'membership';
 }
 
-// Combine adapter output into one row per day.
+// Combine adapter output into one row per day. `workouts: null` means the source reports no
+// activity at all, so the rows leave it out and writeRows keeps what the day has.
 function buildDailyRows({ steps, weights, workouts }) {
   const rows = new Map();
   const row = (date) => {
@@ -93,6 +94,7 @@ function buildDailyRows({ steps, weights, workouts }) {
   const queriedDays = new Set((steps || []).map((s) => s.date));
   for (const date of queriedDays) {
     const r = row(date);
+    if (workouts === null) continue;
     r.effortPoints = r.effortPoints || 0;
     r.moderateMinutes = r.moderateMinutes || 0;
     r.vigorousMinutes = r.vigorousMinutes || 0;
@@ -107,6 +109,14 @@ async function latestStoredWeight(userId, { session = null } = {}) {
   const row = await FitnessHistory.findOne({ userId, weight: { $gt: 0 } })
     .sort({ date: -1, updatedAt: -1 }).select('date weight weightSource source').session(session).lean();
   return row ? { weight: row.weight, date: row.date, source: dayOrigins(row).weightSource } : null;
+}
+
+// The steps to show for today: null while no source has reported any. `steps` is the User's own
+// count, which is 0 from midnight on. For display only: scoring reads the stored days.
+async function shownSteps(googleId, steps) {
+  if (steps > 0) return steps;
+  const row = await FitnessHistory.findOne({ userId: googleId, date: startOfDay(todayYmd()) }).select('steps stepsSource source').lean();
+  return row && hasStepData(row) ? 0 : null;
 }
 
 // Where the User keeps the last weight each source with an undated profile weight reported.
@@ -248,6 +258,7 @@ module.exports = {
   buildDailyRows,
   writeRows,
   latestStoredWeight,
+  shownSteps,
   keepChangedWeights,
   todayYmd,
 };
