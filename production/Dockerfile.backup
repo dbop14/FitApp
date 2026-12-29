@@ -1,0 +1,15 @@
+FROM alpine:3.23
+
+# The postgresql client may not be older than the server in docker-compose.yml
+RUN apk add --no-cache git jq mongodb-tools postgresql16-client restic tzdata
+
+ARG GIT_BRANCH=main
+RUN git clone --depth 1 --branch ${GIT_BRANCH} https://github.com/dbop14/FitApp.git /tmp/repo && \
+    install -m 755 /tmp/repo/production/backup/backup.sh /usr/local/bin/backup && \
+    rm -rf /tmp/repo
+
+# Unhealthy as soon as a backup fails, or when none has succeeded for 26 hours
+HEALTHCHECK --interval=5m --start-period=30m CMD find /tmp/last-success -mmin -1560 | grep -q .
+
+ENTRYPOINT ["backup"]
+CMD ["schedule"]

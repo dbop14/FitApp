@@ -180,6 +180,56 @@ services:
     networks:
       - fitapp
 
+  # Optional, and off unless you ask for it: see "Backup" in README.md
+  backup: &backup
+    profiles: ["backup"]
+    image: fitapp-prod-backup:latest
+    build:
+      context: .
+      dockerfile: Dockerfile.backup
+      args:
+        - GIT_BRANCH=main
+    container_name: fitapp-prod-backup
+    restart: unless-stopped
+    init: true
+    # Only for a repository in the cloud: its credentials
+    env_file:
+      - path: backup.env
+        required: false
+    environment:
+      - RESTIC_REPOSITORY=${RESTIC_REPOSITORY:-/backups}
+      - RESTIC_PASSWORD=${RESTIC_PASSWORD:-}
+      - BACKUP_KEEP_DAYS=${BACKUP_KEEP_DAYS:-}
+      - BACKUP_PING_URL=${BACKUP_PING_URL:-}
+      - TZ=${APP_TIMEZONE:-America/New_York}
+      - PGHOST=synapse-postgres
+      - PGUSER=${SYNAPSE_POSTGRES_USER:-synapse}
+      - PGDATABASE=${SYNAPSE_POSTGRES_DB:-synapse}
+      - PGPASSWORD=${SYNAPSE_POSTGRES_PASSWORD:?Set SYNAPSE_POSTGRES_PASSWORD in .env}
+    volumes:
+      - ${BACKUP_PATH:-./backups}:/backups
+      - backend_uploads_prod:/data/uploads:ro
+      - synapse_data_prod:/data/synapse:ro
+    depends_on:
+      mongoosedb:
+        condition: service_healthy
+      synapse-postgres:
+        condition: service_healthy
+    networks:
+      - fitapp
+
+  # Never started by itself, only with `run`. Unlike backup, it may write to the volumes.
+  restore:
+    <<: *backup
+    profiles: ["restore"]
+    container_name: fitapp-prod-restore
+    restart: "no"
+    command: ["restore"]
+    volumes:
+      - ${BACKUP_PATH:-./backups}:/backups
+      - backend_uploads_prod:/data/uploads
+      - synapse_data_prod:/data/synapse
+
 volumes:
   mongo_data_prod:
   synapse_data_prod:
