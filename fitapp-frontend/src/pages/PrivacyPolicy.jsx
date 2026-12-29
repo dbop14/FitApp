@@ -211,8 +211,7 @@ const PrivacyPolicy = () => {
             <li><strong>Fitness data:</strong> Kept until you delete it (see Section 7). Disconnecting a data source or leaving a challenge doesn't delete it</li>
             <li><strong>Challenges and chat:</strong> Kept after the challenge ends, as a record of the results, until the Challenge Admin deletes the challenge</li>
             <li><strong>Account:</strong> Kept until you ask us to delete it (see Section 8)</li>
-            {/* Add the backup retention period to the next line once the maintainer has given it (#52). */}
-            <li><strong>Backups:</strong> Backups of FitApp may keep deleted data for a while after you delete it</li>
+            <li><strong>Backups:</strong> Data you delete can stay in our backups for up to 14 days. After that, it is gone from them too</li>
             <li><strong>Technical logs:</strong> Deleting your data in the app doesn't remove steps, weights and points that are already in our logs (see Section 2.6)</li>
           </ul>
         </section>
