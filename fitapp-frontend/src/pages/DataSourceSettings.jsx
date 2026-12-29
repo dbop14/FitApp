@@ -6,8 +6,9 @@ import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Button from '../components/ui/Button'
 import DeleteSourceDataModal from '../components/DeleteSourceDataModal'
+import OuraConsentModal from '../components/OuraConsentModal'
 import { forgetDeletedSource } from '../utils/healthCopies'
-import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, disconnectGoogleHealth, updateMaxHeartRate, startWhoopConnect, disconnectWhoop } from '../utils/apiService'
+import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, disconnectGoogleHealth, updateMaxHeartRate, startWhoopConnect, disconnectWhoop, startOuraConnect, disconnectOura } from '../utils/apiService'
 
 const GOOGLE_HEALTH_ERRORS = {
   ACCOUNT_NOT_LINKED: 'Your Fitbit login has not been moved to a Google account yet. Move it in the Fitbit app, then connect again.',
@@ -18,7 +19,7 @@ const GOOGLE_HEALTH_ERRORS = {
   locked: 'Your data source is locked for a Points v2 challenge you joined, so Google Health cannot become your source until its result is official.',
 }
 
-const SOURCE_LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', none: 'No source' }
+const SOURCE_LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', oura: 'Oura', none: 'No source' }
 
 const WHOOP_ERRORS = {
   scopes: 'Please allow access to cycles, workouts, body measurements and profile, then try again.',
@@ -26,6 +27,15 @@ const WHOOP_ERRORS = {
   access_denied: 'WHOOP access was not granted.',
   locked: 'Your data source is locked for a Points v2 challenge you joined, so WHOOP cannot become your source until its result is official.',
   disabled: 'WHOOP is not available yet.',
+}
+
+const OURA_ERRORS = {
+  scopes: 'A permission is missing. Please allow all four (personal info, daily activity, workouts and heart rate), then try again.',
+  membership: 'Oura did not share your data, usually because your Oura Membership has lapsed. Renew it in the Oura app, then connect again.',
+  expired: 'The connection took too long. Please try again.',
+  access_denied: 'Oura access was not granted.',
+  locked: 'Your data source is locked for a Points v2 challenge you joined, so Oura cannot become your source until its result is official.',
+  disabled: 'Oura is not available yet.',
 }
 
 const DeleteDataRow = ({ isLoading, connected, onDelete }) => (
@@ -115,6 +125,11 @@ const DataSourceSettings = () => {
   const [deletingSource, setDeletingSource] = useState(null)
   const [whoopEnabled, setWhoopEnabled] = useState(false)
   const [whoopConnected, setWhoopConnected] = useState(false)
+  const [ouraEnabled, setOuraEnabled] = useState(false)
+  const [ouraConnected, setOuraConnected] = useState(false)
+  const [ouraAgreed, setOuraAgreed] = useState(false)
+  const [ouraMembershipLapsed, setOuraMembershipLapsed] = useState(false)
+  const [askingOuraConsent, setAskingOuraConsent] = useState(false)
   const [maxHeartRate, setMaxHeartRate] = useState('')
   const [defaultMaxHeartRate, setDefaultMaxHeartRate] = useState(185)
   const [isLoading, setIsLoading] = useState(false)
@@ -128,6 +143,7 @@ const DataSourceSettings = () => {
     const errorMsg = searchParams.get('error')
     const googleHealthResult = searchParams.get('googleHealth')
     const whoopResult = searchParams.get('whoop')
+    const ouraResult = searchParams.get('oura')
 
     if (googleHealthResult === 'connected') {
       setSuccess('Google Health connected. Your last 30 days are being imported.')
@@ -144,6 +160,14 @@ const DataSourceSettings = () => {
     } else if (whoopResult === 'error') {
       const reason = searchParams.get('reason') || ''
       setError(WHOOP_ERRORS[reason] || `Could not connect WHOOP (${reason || 'unknown error'}).`)
+      navigate('/data-source-settings', { replace: true })
+    } else if (ouraResult === 'connected') {
+      setSuccess('Oura connected. Your last 30 days of steps are being imported.')
+      loadDataSourceStatus()
+      navigate('/data-source-settings', { replace: true })
+    } else if (ouraResult === 'error') {
+      const reason = searchParams.get('reason') || ''
+      setError(OURA_ERRORS[reason] || `Could not connect Oura (${reason || 'unknown error'}).`)
       navigate('/data-source-settings', { replace: true })
     } else if (successMsg === 'fitbit_connected') {
       setSuccess('Fitbit connected successfully!')
@@ -183,6 +207,10 @@ const DataSourceSettings = () => {
       setSourcesWithData(status.sourcesWithData || [])
       setWhoopEnabled(status.whoopEnabled || false)
       setWhoopConnected(status.whoopConnected || false)
+      setOuraEnabled(status.ouraEnabled || false)
+      setOuraConnected(status.ouraConnected || false)
+      setOuraAgreed(Boolean(status.ouraConsentAt))
+      setOuraMembershipLapsed(status.ouraMembershipLapsed || false)
       setMaxHeartRate(status.maxHeartRate ? String(status.maxHeartRate) : '')
       if (status.defaultMaxHeartRate) setDefaultMaxHeartRate(status.defaultMaxHeartRate)
     } catch (err) {
@@ -284,6 +312,40 @@ const DataSourceSettings = () => {
     }
   }
 
+  const connectOura = async (agreed) => {
+    setIsLoading(true)
+    setError('')
+    try {
+      await startOuraConnect({ agreed })
+    } catch (err) {
+      setAskingOuraConsent(false)
+      setError(err.message || 'Could not start the Oura connection')
+      setIsLoading(false)
+    }
+  }
+
+  const handleDisconnectOura = async () => {
+    setIsLoading(true)
+    setError('')
+    try {
+      let result
+      try {
+        result = await disconnectOura()
+      } catch (err) {
+        if (!err.locked || !window.confirm(`${err.message}\n\nDisconnect anyway?`)) throw err
+        result = await disconnectOura({ confirm: true })
+      }
+      setOuraConnected(false)
+      setOuraMembershipLapsed(false)
+      setDataSource(result.dataSource || 'none')
+      setSuccess('Oura disconnected')
+    } catch (err) {
+      setError(err.message || 'Could not disconnect Oura')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const askToDelete = (source) => (sourcesWithData.includes(source)
     ? () => { setError(''); setSuccess(''); setDeletingSource(source) }
     : undefined)
@@ -324,7 +386,7 @@ const DataSourceSettings = () => {
     }
   }
 
-  const sourceChoices = [googleHealthEnabled && 'Google Health', whoopEnabled && 'WHOOP'].filter(Boolean).join(' or ') || 'a new source'
+  const sourceChoices = [googleHealthEnabled && 'Google Health', whoopEnabled && 'WHOOP', ouraEnabled && 'Oura'].filter(Boolean).join(' or ') || 'a new source'
 
   const handleBack = () => {
     navigate('/settings')
@@ -334,6 +396,7 @@ const DataSourceSettings = () => {
     if (source === 'fitbit') return 'Fitbit'
     if (source === 'google-health') return 'Google Health'
     if (source === 'whoop') return 'WHOOP'
+    if (source === 'oura') return 'Oura'
     return 'Google Fit'
   }
 
@@ -416,7 +479,7 @@ const DataSourceSettings = () => {
                 </div>
               </div>
             )}
-            {!googleHealthEnabled && !whoopEnabled && (
+            {!googleHealthEnabled && !whoopEnabled && !ouraEnabled && (
               <div className="card card-pad text-center text-sm text-ink-muted">New data sources are coming soon.</div>
             )}
 
@@ -436,6 +499,32 @@ const DataSourceSettings = () => {
                 blurb="Syncs steps, workouts (with heart-rate zones) and the body weight in your WHOOP profile. Sleep and recovery are not read."
                 activeText="Your steps and workouts sync from WHOOP"
               />
+            )}
+
+            {ouraEnabled && (
+              <SourceCard
+                dataSource={dataSource}
+                isLoading={isLoading}
+                onSwitch={handleDataSourceChange}
+                id="oura"
+                name="Oura"
+                icon="watch"
+                connected={ouraConnected}
+                onConnect={() => (ouraAgreed ? connectOura(false) : setAskingOuraConsent(true))}
+                onDisconnect={handleDisconnectOura}
+                connectLabel="Connect Oura"
+                blurb="Syncs your daily steps. Workouts and weight don't sync from Oura yet."
+                activeText="Your steps sync from Oura"
+              >
+                <div className="space-y-2 border-t border-line px-4 py-4 text-xs text-ink-muted sm:px-5">
+                  {ouraMembershipLapsed && (
+                    <p className="text-sm text-ink" role="alert">
+                      Oura is not sharing your data, usually because your Oura Membership has lapsed. Renew it in the Oura app and your steps will sync again.
+                    </p>
+                  )}
+                  <p>Oura's day runs from 4am to 4am, so steps between midnight and 4am count for the day before.</p>
+                </div>
+              </SourceCard>
             )}
 
             {/* Google Health replaces the Fitbit Web API and, later, Google Fit */}
@@ -502,6 +591,10 @@ const DataSourceSettings = () => {
           </div>
         )}
       </div>
+
+      {askingOuraConsent && (
+        <OuraConsentModal isLoading={isLoading} onClose={() => setAskingOuraConsent(false)} onAgree={() => connectOura(true)} />
+      )}
 
       {deletingSource && (
         <DeleteSourceDataModal

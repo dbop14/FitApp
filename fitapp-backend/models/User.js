@@ -28,7 +28,7 @@ const UserSchema = new mongoose.Schema({
   // 'google-fit' and 'fitbit' are legacy: kept for existing users, no longer selectable.
   // 'none' = signed up after Google Fit was retired and has not connected a source yet.
   // The default stays 'google-fit' so older records without the field keep their meaning.
-  dataSource: { type: String, enum: ['google-fit', 'fitbit', 'google-health', 'whoop', 'none'], default: 'google-fit' },
+  dataSource: { type: String, enum: ['google-fit', 'fitbit', 'google-health', 'whoop', 'oura', 'none'], default: 'google-fit' },
   fitbitAccessToken: connectionToken,
   fitbitRefreshToken: connectionToken,
   fitbitTokenExpiry: Number,
@@ -55,7 +55,16 @@ const UserSchema = new mongoose.Schema({
   whoopConnectedAt: Date,
   whoopLastError: String, // e.g. 'invalid_grant' when the user must reconnect
   whoopOAuthState: String, // 8-character nonce for the connect redirect
-  whoopOAuthStateExpiry: Date
+  whoopOAuthStateExpiry: Date,
+  // Oura (dataSource 'oura'). Refresh tokens work once.
+  ouraAccessToken: connectionToken,
+  ouraRefreshToken: connectionToken,
+  ouraTokenExpiry: Number,
+  ouraConnectedAt: Date,
+  ouraLastError: String, // 'invalid_grant': must reconnect; 'membership': the Oura Membership lapsed
+  ouraConsentAt: Date, // when the User agreed to what other Participants will see
+  ouraOAuthState: String,
+  ouraOAuthStateExpiry: Date
 });
 
 const TOKEN_FIELDS = Object.keys(UserSchema.paths).filter((path) => UserSchema.paths[path].options.connectionToken);

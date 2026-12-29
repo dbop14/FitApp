@@ -11,6 +11,7 @@ const DATA_SOURCE_LABELS = {
   'google-fit': 'Google Fit',
   'google-health': 'Google Health',
   whoop: 'WHOOP',
+  oura: 'Oura',
   none: 'Not connected',
 }
 

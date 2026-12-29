@@ -522,7 +522,7 @@ async function backfillStepHistoryAndPoints() {
       } catch (err) {
         console.error(`❌ ${dataSource} backfill failed for user ${user.googleId}: ${err.message}`);
       }
-    } else if (['google-health', 'whoop', 'none'].includes(dataSource)) {
+    } else if (['google-health', 'whoop', 'oura', 'none'].includes(dataSource)) {
       // No source yet, or source switched off / not connected; nothing to pull.
     } else if (dataSource === 'fitbit') {
       await syncFitbitHistoryForUser(user, 30);

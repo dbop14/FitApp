@@ -104,7 +104,39 @@ function whoopClient() {
   };
 }
 
+// --- Oura (behind OURA_ENABLED) -------------------------------------------------
+
+const OURA_API_BASE = 'https://api.ouraring.com/v2/usercollection';
+const OURA_AUTH_URL = 'https://cloud.ouraring.com/oauth/authorize';
+const OURA_TOKEN_URL = 'https://api.ouraring.com/oauth/token';
+const OURA_REVOKE_URL = 'https://api.ouraring.com/oauth/revoke';
+const OURA_USER_AGENT = 'FitApp/1.0'; // Oura refuses requests without one
+
+// All four are required. Heart rate too: declining it would mean being scored by label.
+const OURA_SCOPES = ['personal', 'daily', 'workout', 'heartrate'];
+
+function isOuraEnabled() {
+  return String(process.env.OURA_ENABLED || '').toLowerCase() === 'true';
+}
+
+function ouraClient() {
+  return {
+    clientId: process.env.OURA_CLIENT_ID,
+    clientSecret: process.env.OURA_CLIENT_SECRET,
+    redirectUri: process.env.OURA_REDIRECT_URI
+      || (process.env.GOOGLE_REDIRECT_URI || '').replace('/api/auth/google/callback', '/api/auth/oura/callback'),
+  };
+}
+
 module.exports = {
+  OURA_API_BASE,
+  OURA_AUTH_URL,
+  OURA_TOKEN_URL,
+  OURA_REVOKE_URL,
+  OURA_USER_AGENT,
+  OURA_SCOPES,
+  isOuraEnabled,
+  ouraClient,
   WHOOP_API_BASE,
   WHOOP_AUTH_URL,
   WHOOP_TOKEN_URL,

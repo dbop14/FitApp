@@ -6,7 +6,7 @@
 const mongoose = require('mongoose');
 const FitnessHistory = require('../../models/FitnessHistory');
 const User = require('../../models/User');
-const { isGoogleHealthEnabled, isWhoopEnabled, SYNC_DAYS } = require('../../config/healthSources');
+const { isGoogleHealthEnabled, isWhoopEnabled, isOuraEnabled, SYNC_DAYS } = require('../../config/healthSources');
 const { dayNumber, fromDayNumber } = require('../scoring/scoreChallengeV2');
 const { startOfDay } = require('../scoring/officialResult');
 const {
@@ -15,6 +15,7 @@ const {
 const { stillConnected } = require('./connection');
 const googleHealth = require('./googleHealth');
 const whoop = require('./whoop');
+const oura = require('./oura');
 
 const APP_TIMEZONE = () => process.env.APP_TIMEZONE || 'America/New_York';
 
@@ -22,7 +23,7 @@ const todayYmd = (now = new Date()) => new Intl.DateTimeFormat('en-CA', {
   timeZone: APP_TIMEZONE(), year: 'numeric', month: '2-digit', day: '2-digit',
 }).format(now);
 
-// Which source a user is on: 'google-health' | 'whoop' | 'fitbit' | 'google-fit'.
+// Which source a user is on: 'google-health' | 'whoop' | 'oura' | 'fitbit' | 'google-fit'.
 function getHealthSourceName(user) {
   if (user?.oauthType === 'google' && user.dataSource === 'google-health') return 'google-health';
   return user?.dataSource || 'google-fit';
@@ -33,6 +34,7 @@ function getHealthSource(user) {
   const name = getHealthSourceName(user);
   if (name === 'google-health') return isGoogleHealthEnabled() && (user.googleHealthRefreshToken || user.googleHealthAccessToken) ? googleHealth : null;
   if (name === 'whoop') return isWhoopEnabled() && (user.whoopRefreshToken || user.whoopAccessToken) ? whoop : null;
+  if (name === 'oura') return isOuraEnabled() && (user.ouraRefreshToken || user.ouraAccessToken) ? oura : null;
   return null;
 }
 
@@ -42,13 +44,13 @@ function isLegacySource(user) {
 
 // Server-synced sources (and 'none'): steps never come from the browser for these users.
 function isServerSource(user) {
-  return ['google-health', 'whoop', 'none'].includes(user?.dataSource);
+  return ['google-health', 'whoop', 'oura', 'none'].includes(user?.dataSource);
 }
 
 // Sources a user may choose today. Google Fit and Fitbit are legacy only.
-const SELECTABLE_SOURCES = ['google-health', 'whoop'];
+const SELECTABLE_SOURCES = ['google-health', 'whoop', 'oura'];
 
-// Still on a legacy source: should move to Google Health or WHOOP.
+// Still on a legacy source: should move to one of the current Data Sources.
 function shouldSwitchSource(user) {
   return ['google-fit', 'fitbit', 'none'].includes(getHealthSourceName(user));
 }
@@ -59,6 +61,7 @@ function needsReconnect(user) {
   if (name === 'fitbit' || name === 'none') return true;
   if (name === 'google-health' && (user.googleHealthLastError === 'invalid_grant' || !user.googleHealthRefreshToken)) return true;
   if (name === 'whoop' && (user.whoopLastError === 'invalid_grant' || !user.whoopRefreshToken)) return true;
+  if (name === 'oura' && (user.ouraLastError === 'invalid_grant' || !user.ouraRefreshToken)) return true;
   return false;
 }
 
@@ -81,7 +84,8 @@ function buildDailyRows({ steps, weights, workouts }) {
     r.strengthSessions = (r.strengthSessions || 0) + (w.isStrength ? 1 : 0);
   }
   // Every day we asked about: no workouts reported means zero effort, not unknown.
-  const queriedDays = new Set((steps || []).map((s) => s.date));
+  // null means the source's workouts aren't read, so activity stays unknown.
+  const queriedDays = new Set((workouts === null ? [] : steps || []).map((s) => s.date));
   for (const date of queriedDays) {
     const r = row(date);
     r.effortPoints = r.effortPoints || 0;

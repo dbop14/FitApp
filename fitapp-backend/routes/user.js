@@ -50,7 +50,7 @@ router.post('/userdata', (req, res) => storing(async (startStoring) => {
     // Server-synced sources are the authority for steps; ignore browser-pushed Google Fit data.
     if (steps !== undefined) {
       const owner = await User.findOne({ googleId }).select('dataSource oauthType').lean();
-      if (owner && ['google-health', 'whoop', 'none', 'fitbit'].includes(owner.dataSource)) {
+      if (owner && ['google-health', 'whoop', 'oura', 'none', 'fitbit'].includes(owner.dataSource)) {
         return res.status(409).json({ error: `Steps for this user come from ${owner.dataSource}`, ignored: true });
       }
     }
@@ -1010,8 +1010,11 @@ router.put('/datasource', async (req, res) => {
   if (['google-fit', 'fitbit'].includes(dataSource)) {
     return res.status(400).json({ error: `${dataSource === 'fitbit' ? 'Fitbit' : 'Google Fit'} is no longer available. Connect Google Health or WHOOP.` });
   }
-  if (!dataSource || !['google-health', 'whoop'].includes(dataSource)) {
-    return res.status(400).json({ error: 'Invalid dataSource. Must be "google-health" or "whoop"' });
+  if (!dataSource || !['google-health', 'whoop', 'oura'].includes(dataSource)) {
+    return res.status(400).json({ error: 'Invalid dataSource. Must be "google-health", "whoop" or "oura"' });
+  }
+  if (dataSource === 'oura' && !require('../config/healthSources').isOuraEnabled()) {
+    return res.status(404).json({ error: 'Oura is not enabled' });
   }
   
   try {
@@ -1032,6 +1035,13 @@ router.put('/datasource', async (req, res) => {
     if (dataSource === 'whoop' && !user.whoopRefreshToken) {
       return res.status(400).json({
         error: 'WHOOP not connected. Connect it first.',
+        requiresAuth: true
+      });
+    }
+
+    if (dataSource === 'oura' && !user.ouraRefreshToken) {
+      return res.status(400).json({
+        error: 'Oura not connected. Connect it first.',
         requiresAuth: true
       });
     }
@@ -1106,7 +1116,7 @@ router.get('/datasource', async (req, res) => {
     }
     
     const health = require('../services/health');
-    const { isGoogleHealthEnabled, isWhoopEnabled } = require('../config/healthSources');
+    const { isGoogleHealthEnabled, isWhoopEnabled, isOuraEnabled } = require('../config/healthSources');
     res.json({
       dataSource: user.dataSource || 'google-fit',
       googleFitConnected: !!user.accessToken,
@@ -1118,6 +1128,11 @@ router.get('/datasource', async (req, res) => {
       whoopEnabled: isWhoopEnabled(),
       whoopConnected: !!user.whoopRefreshToken,
       whoopConnectedAt: user.whoopConnectedAt || null,
+      ouraEnabled: isOuraEnabled(),
+      ouraConnected: !!user.ouraRefreshToken,
+      ouraConnectedAt: user.ouraConnectedAt || null,
+      ouraConsentAt: user.ouraConsentAt || null,
+      ouraMembershipLapsed: user.ouraLastError === 'membership',
       // Sources with a "Delete my data" button
       sourcesWithData: await require('../services/health/deleteSourceData').sourcesWithData(user),
       sourceLocks: await require('../services/health/sourceLock').getActiveLocks(user.googleId),

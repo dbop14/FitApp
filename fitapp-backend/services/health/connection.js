@@ -2,7 +2,7 @@
 // disconnect, or delete the source's data, while it runs. Its tokens may not be written
 // back after that, also when the User has connected again since.
 
-const FIELD_PREFIX = { 'google-health': 'googleHealth', whoop: 'whoop' };
+const FIELD_PREFIX = { 'google-health': 'googleHealth', whoop: 'whoop', oura: 'oura' };
 
 // A filter that matches the stored User only while the connection `user` was loaded with exists.
 function stillConnected(user, source) {

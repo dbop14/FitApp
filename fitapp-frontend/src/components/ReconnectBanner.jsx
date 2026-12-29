@@ -7,8 +7,8 @@ import Icon from './ui/Icon'
 const DISMISS_KEY = 'fitapp_reconnect_banner_dismissed'
 
 // Tells users to connect, switch or reconnect: no source yet, still on Google
-// Fit or Fitbit (no longer selectable), or a Google Health / WHOOP grant that
-// stopped working. Shown only when a new source is enabled.
+// Fit or Fitbit (no longer selectable), or a Google Health, WHOOP or Oura grant that
+// stopped working, or a lapsed Oura Membership. Shown only when a new source is enabled.
 const ReconnectBanner = () => {
   const { user } = useContext(UserContext)
   const navigate = useNavigate()
@@ -26,15 +26,16 @@ const ReconnectBanner = () => {
     return () => { cancelled = true }
   }, [user?.sub, dismissed])
 
-  const anySourceAvailable = status?.googleHealthEnabled || status?.whoopEnabled
-  if (dismissed || !anySourceAvailable || !(status?.needsReconnect || status?.shouldSwitchSource)) return null
+  const anySourceAvailable = status?.googleHealthEnabled || status?.whoopEnabled || status?.ouraEnabled
+  const membershipLapsed = status?.dataSource === 'oura' && status.ouraMembershipLapsed
+  if (dismissed || !anySourceAvailable || !(status?.needsReconnect || status?.shouldSwitchSource || membershipLapsed)) return null
 
   const dismiss = () => {
     try { sessionStorage.setItem(DISMISS_KEY, '1') } catch { /* private mode */ }
     setDismissed(true)
   }
 
-  const choices = [status.googleHealthEnabled && 'Google Health', status.whoopEnabled && 'WHOOP'].filter(Boolean).join(' or ')
+  const choices = [status.googleHealthEnabled && 'Google Health', status.whoopEnabled && 'WHOOP', status.ouraEnabled && 'Oura'].filter(Boolean).join(' or ')
   const MESSAGES = {
     fitbit: `Fitbit shut down its old connection, so your steps are not syncing. Connect ${choices} to keep earning points.`,
     'google-fit': status.googleFitDeleted
@@ -42,9 +43,12 @@ const ReconnectBanner = () => {
       : `Google Fit shuts down at the end of 2026. Switch to ${choices} to keep your steps syncing.`,
     none: `Connect ${choices} to start syncing your steps and workouts.`,
     whoop: 'Your WHOOP connection stopped working. Reconnect to keep your steps syncing.',
+    oura: membershipLapsed
+      ? 'Oura is not sharing your data, usually because your Oura Membership has lapsed. Renew it in the Oura app and your steps will sync again.'
+      : 'Your Oura connection stopped working. Reconnect to keep your steps syncing.',
   }
   const message = MESSAGES[status.dataSource] || 'Your Google Health connection stopped working. Reconnect to keep your steps syncing.'
-  const buttonLabel = status.dataSource === 'none' ? 'Connect' : status.dataSource === 'google-fit' ? 'Switch' : 'Reconnect'
+  const buttonLabel = membershipLapsed ? 'Details' : status.dataSource === 'none' ? 'Connect' : status.dataSource === 'google-fit' ? 'Switch' : 'Reconnect'
 
   return (
     <div className="callout callout-warning mb-4 items-start" role="status">
