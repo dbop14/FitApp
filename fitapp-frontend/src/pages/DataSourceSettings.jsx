@@ -6,8 +6,10 @@ import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Button from '../components/ui/Button'
 import DeleteSourceDataModal from '../components/DeleteSourceDataModal'
+import OuraConsentModal from '../components/OuraConsentModal'
 import { forgetDeletedSource } from '../utils/healthCopies'
-import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, disconnectGoogleHealth, updateMaxHeartRate, startWhoopConnect, disconnectWhoop } from '../utils/apiService'
+import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, disconnectGoogleHealth, updateMaxHeartRate, startWhoopConnect, disconnectWhoop, startOuraConnect, disconnectOura } from '../utils/apiService'
+import { availableSources, OURA_DAY_NOTE, OURA_MEMBERSHIP_NOTE } from '../utils/dataSources'
 
 const GOOGLE_HEALTH_ERRORS = {
   ACCOUNT_NOT_LINKED: 'Your Fitbit login has not been moved to a Google account yet. Move it in the Fitbit app, then connect again.',
@@ -18,7 +20,7 @@ const GOOGLE_HEALTH_ERRORS = {
   locked: 'Your data source is locked for a Points v2 challenge you joined, so Google Health cannot become your source until its result is official.',
 }
 
-const SOURCE_LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', none: 'No source' }
+const SOURCE_LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', oura: 'Oura', none: 'No source' }
 
 const WHOOP_ERRORS = {
   scopes: 'Please allow access to cycles, workouts, body measurements and profile, then try again.',
@@ -26,6 +28,24 @@ const WHOOP_ERRORS = {
   access_denied: 'WHOOP access was not granted.',
   locked: 'Your data source is locked for a Points v2 challenge you joined, so WHOOP cannot become your source until its result is official.',
   disabled: 'WHOOP is not available yet.',
+}
+
+const OURA_PERMISSIONS = { personal: 'personal info', daily: 'daily activity', workout: 'workouts', heartrate: 'heart rate' }
+
+// `missing`: the permissions the server names, separated by commas
+const ouraError = (reason, missing) => {
+  const names = (missing || '').split(',').map((p) => OURA_PERMISSIONS[p]).filter(Boolean).join(', ') || 'some data'
+  const messages = {
+    scopes: `Oura wasn't connected, because FitApp has no permission for: ${names}. Connect again and allow all four permissions.`,
+    refused: `Oura wasn't connected, because it refused access to: ${names}. Oura doesn't say why. Either that permission was switched off, or your Oura Membership isn't active. Check both, then connect again.`,
+    membership: 'Oura wasn\'t connected, because it needs an active Oura Membership to share your data. Check your Membership in the Oura app, then connect again.',
+    temporary: 'Oura couldn\'t be reached or gave an unexpected answer, so it wasn\'t connected. Please try again later.',
+    expired: 'The connection took too long. Please try again.',
+    access_denied: 'Oura access was not granted, so nothing was connected.',
+    locked: 'Your data source is locked for a Points v2 challenge you joined, so Oura cannot become your source until its result is official.',
+    disabled: 'Oura is not available yet.',
+  }
+  return `${messages[reason] || 'Oura could not be connected. Please try again.'} Your data source hasn't changed.`
 }
 
 const DeleteDataRow = ({ isLoading, connected, onDelete }) => (
@@ -115,6 +135,11 @@ const DataSourceSettings = () => {
   const [deletingSource, setDeletingSource] = useState(null)
   const [whoopEnabled, setWhoopEnabled] = useState(false)
   const [whoopConnected, setWhoopConnected] = useState(false)
+  const [ouraEnabled, setOuraEnabled] = useState(false)
+  const [ouraConnected, setOuraConnected] = useState(false)
+  const [ouraMembershipLapsed, setOuraMembershipLapsed] = useState(false)
+  const [needsReconnect, setNeedsReconnect] = useState(false)
+  const [askingOuraConsent, setAskingOuraConsent] = useState(false)
   const [maxHeartRate, setMaxHeartRate] = useState('')
   const [defaultMaxHeartRate, setDefaultMaxHeartRate] = useState(185)
   const [isLoading, setIsLoading] = useState(false)
@@ -128,6 +153,7 @@ const DataSourceSettings = () => {
     const errorMsg = searchParams.get('error')
     const googleHealthResult = searchParams.get('googleHealth')
     const whoopResult = searchParams.get('whoop')
+    const ouraResult = searchParams.get('oura')
 
     if (googleHealthResult === 'connected') {
       setSuccess('Google Health connected. Your last 30 days are being imported.')
@@ -144,6 +170,13 @@ const DataSourceSettings = () => {
     } else if (whoopResult === 'error') {
       const reason = searchParams.get('reason') || ''
       setError(WHOOP_ERRORS[reason] || `Could not connect WHOOP (${reason || 'unknown error'}).`)
+      navigate('/data-source-settings', { replace: true })
+    } else if (ouraResult === 'connected') {
+      setSuccess('Oura connected. Your last 30 days are being imported.')
+      loadDataSourceStatus()
+      navigate('/data-source-settings', { replace: true })
+    } else if (ouraResult === 'error') {
+      setError(ouraError(searchParams.get('reason'), searchParams.get('missing')))
       navigate('/data-source-settings', { replace: true })
     } else if (successMsg === 'fitbit_connected') {
       setSuccess('Fitbit connected successfully!')
@@ -163,17 +196,18 @@ const DataSourceSettings = () => {
     if (user?.sub) {
       loadDataSourceStatus()
     }
-  }, [user])
+  }, [user?.sub])
 
   const loadDataSourceStatus = async () => {
     if (!user?.sub) return
     
-    setIsLoadingStatus(true)
-    setError('')
+    setIsLoadingStatus(true) // leaves the error alone: it may be why the last connection failed
     
     try {
       const status = await getDataSourceStatus(user.sub)
       setDataSource(status.dataSource || 'google-fit')
+      // The rest of the app syncs by this: a new connection must reach it too.
+      setUser((prev) => (prev && status.dataSource && prev.dataSource !== status.dataSource ? { ...prev, dataSource: status.dataSource } : prev))
       setGoogleFitConnected(status.googleFitConnected || false)
       setGoogleFitDeleted(status.googleFitDeleted || false)
       setFitbitConnected(status.fitbitConnected || false)
@@ -183,6 +217,10 @@ const DataSourceSettings = () => {
       setSourcesWithData(status.sourcesWithData || [])
       setWhoopEnabled(status.whoopEnabled || false)
       setWhoopConnected(status.whoopConnected || false)
+      setOuraEnabled(status.ouraEnabled || false)
+      setOuraConnected(status.ouraConnected || false)
+      setOuraMembershipLapsed(status.ouraMembershipLapsed || false)
+      setNeedsReconnect(status.needsReconnect || false)
       setMaxHeartRate(status.maxHeartRate ? String(status.maxHeartRate) : '')
       if (status.defaultMaxHeartRate) setDefaultMaxHeartRate(status.defaultMaxHeartRate)
     } catch (err) {
@@ -284,6 +322,40 @@ const DataSourceSettings = () => {
     }
   }
 
+  const handleConnectOura = async () => {
+    setIsLoading(true)
+    setError('')
+    try {
+      await startOuraConnect()
+    } catch (err) {
+      setAskingOuraConsent(false)
+      setError(err.message || 'Could not start the Oura connection')
+      setIsLoading(false)
+    }
+  }
+
+  const handleDisconnectOura = async () => {
+    setIsLoading(true)
+    setError('')
+    try {
+      let result
+      try {
+        result = await disconnectOura()
+      } catch (err) {
+        if (!err.locked || !window.confirm(`${err.message}\n\nDisconnect anyway?`)) throw err
+        result = await disconnectOura({ confirm: true })
+      }
+      setOuraConnected(false)
+      setOuraMembershipLapsed(false)
+      setDataSource(result.dataSource || 'none')
+      setSuccess('Oura disconnected. If FitApp is still listed in your Oura account, you can remove it there.')
+    } catch (err) {
+      setError(err.message || 'Could not disconnect Oura')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const askToDelete = (source) => (sourcesWithData.includes(source)
     ? () => { setError(''); setSuccess(''); setDeletingSource(source) }
     : undefined)
@@ -307,7 +379,7 @@ const DataSourceSettings = () => {
   }
 
   // Data from a source that is switched off on this server
-  const otherSources = sourcesWithData.filter((s) => !(s === 'whoop' ? whoopEnabled : s === 'google-health' && googleHealthEnabled))
+  const otherSources = sourcesWithData.filter((s) => !{ whoop: whoopEnabled, oura: ouraEnabled, 'google-health': googleHealthEnabled }[s])
 
   const handleSaveMaxHeartRate = async () => {
     setIsLoading(true)
@@ -324,7 +396,7 @@ const DataSourceSettings = () => {
     }
   }
 
-  const sourceChoices = [googleHealthEnabled && 'Google Health', whoopEnabled && 'WHOOP'].filter(Boolean).join(' or ') || 'a new source'
+  const sourceChoices = availableSources({ googleHealthEnabled, whoopEnabled, ouraEnabled }) || 'a new source'
 
   const handleBack = () => {
     navigate('/settings')
@@ -334,6 +406,7 @@ const DataSourceSettings = () => {
     if (source === 'fitbit') return 'Fitbit'
     if (source === 'google-health') return 'Google Health'
     if (source === 'whoop') return 'WHOOP'
+    if (source === 'oura') return 'Oura'
     return 'Google Fit'
   }
 
@@ -416,7 +489,7 @@ const DataSourceSettings = () => {
                 </div>
               </div>
             )}
-            {!googleHealthEnabled && !whoopEnabled && (
+            {!googleHealthEnabled && !whoopEnabled && !ouraEnabled && (
               <div className="card card-pad text-center text-sm text-ink-muted">New data sources are coming soon.</div>
             )}
 
@@ -488,6 +561,43 @@ const DataSourceSettings = () => {
               </SourceCard>
             )}
 
+            {ouraEnabled && (
+              <SourceCard
+                dataSource={dataSource}
+                isLoading={isLoading}
+                onSwitch={handleDataSourceChange}
+                id="oura"
+                name="Oura"
+                icon="activity"
+                connected={ouraConnected}
+                onConnect={() => setAskingOuraConsent(true)}
+                onDisconnect={handleDisconnectOura}
+                onDelete={askToDelete('oura')}
+                connectLabel="Connect Oura"
+                blurb="Syncs your daily steps. Needs an active Oura Membership. Sleep is not read."
+                activeText="Your steps sync from Oura"
+              >
+                {dataSource === 'oura' && ouraConnected && (ouraMembershipLapsed || needsReconnect) && (
+                  <div className="border-t border-line px-4 py-4 sm:px-5">
+                    <div className="callout callout-warning" role="status">
+                      <Icon name="alert" className="mt-0.5 h-5 w-5 shrink-0" />
+                      {ouraMembershipLapsed ? (
+                        <p>{OURA_MEMBERSHIP_NOTE}</p>
+                      ) : (
+                        <div>
+                          <p>Your Oura connection stopped working. Reconnect, and allow all four permissions, to keep your steps syncing.</p>
+                          <button onClick={() => setAskingOuraConsent(true)} disabled={isLoading} className="btn btn-sm btn-primary mt-3">
+                            Reconnect Oura
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+                <p className="border-t border-line px-4 py-4 text-xs text-ink-muted sm:px-5">{OURA_DAY_NOTE}</p>
+              </SourceCard>
+            )}
+
             {otherSources.map((source) => (
               <section key={source} className="card overflow-hidden" aria-labelledby={`data-${source}`}>
                 <h3 id={`data-${source}`} className="p-4 font-semibold text-ink sm:p-5">{SOURCE_LABELS[source]}</h3>
@@ -502,6 +612,10 @@ const DataSourceSettings = () => {
           </div>
         )}
       </div>
+
+      {askingOuraConsent && (
+        <OuraConsentModal onClose={() => setAskingOuraConsent(false)} onAgree={handleConnectOura} isLoading={isLoading} />
+      )}
 
       {deletingSource && (
         <DeleteSourceDataModal
