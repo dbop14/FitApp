@@ -106,7 +106,7 @@ const DeleteSourceDataModal = ({ source, name, onClose, onDeleted }) => {
                 </li>
                 <li>{count(preview.weights, 'weight')} synced from {name}</li>
                 <li>{count(preview.cards, 'automatic chat message')} about those days</li>
-                <li>FitApp's connection to {name}</li>
+                <li>FitApp's connection to {name}{source === 'oura' && ', and the record that you agreed to share this data'}</li>
               </ul>
             </div>
             <div>

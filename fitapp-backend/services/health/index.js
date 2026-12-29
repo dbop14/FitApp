@@ -237,6 +237,7 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
 module.exports = {
   getHealthSource,
   getHealthSourceName,
+  PROFILE_WEIGHT_FIELD,
   isLegacySource,
   isServerSource,
   shouldSwitchSource,

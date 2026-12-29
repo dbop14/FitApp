@@ -38,8 +38,9 @@ const OuraConsentModal = ({ onClose, onAgree, isLoading }) => (
       </div>
       <p className="text-ink-muted">{OURA_DAY_NOTE}</p>
       <p className="text-ink-muted">
-        You can change your mind at any time: disconnect Oura here in Data Source Settings, or remove FitApp in your Oura account. That stops the
-        syncing. FitApp keeps the data it already has.
+        You can change your mind at any time. Disconnect Oura here in Data Source Settings, or remove FitApp in your Oura account: that stops
+        the syncing, and FitApp keeps the data it already has. Or choose "Delete my data" here to also delete your Oura data and this agreement.
+        If a challenge still uses the data, leave that challenge first or wait for its Official Result.
       </p>
       <p>By continuing, you agree that FitApp shows this to the other participants.</p>
     </div>
