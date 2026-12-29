@@ -13,13 +13,12 @@ const Challenge = require('../../models/Challenge');
 const FitnessHistory = require('../../models/FitnessHistory');
 const SourceLock = require('../../models/SourceLock');
 const User = require('../../models/User');
-const { getHealthSourceName, todayYmd } = require('./index');
+const { getHealthSourceName, todayYmd, SELECTABLE_SOURCES } = require('./index');
 const { takeTurn } = require('./legacyStorage');
 const { startOfDay, challengeDay, isPastOfficialAt } = require('../scoring/officialResult');
 
 // The one-time move. A current source has no entry, so it can't move again.
-const CURRENT_SOURCES = ['google-health', 'whoop', 'oura'];
-const UPGRADES = { fitbit: CURRENT_SOURCES, 'google-fit': CURRENT_SOURCES, none: CURRENT_SOURCES };
+const UPGRADES = { fitbit: SELECTABLE_SOURCES, 'google-fit': SELECTABLE_SOURCES, none: SELECTABLE_SOURCES };
 
 const LABELS = { 'google-health': 'Google Health', 'google-fit': 'Google Fit', fitbit: 'Fitbit', whoop: 'WHOOP', oura: 'Oura', none: 'no source' };
 const sourceLabel = (s) => LABELS[s] || s;

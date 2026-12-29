@@ -648,10 +648,8 @@ router.post('/auth/oura/disconnect', authenticateJWT, async (req, res) => {
     if (locked && req.body?.confirm !== true) {
       return res.status(409).json({ locked: true, error: 'Oura is your locked source for a Points v2 challenge. Disconnecting stops your steps counting until you reconnect.' });
     }
-    gone = { ouraAccessToken: user.ouraAccessToken, ouraRefreshToken: user.ouraRefreshToken, ouraTokenExpiry: user.ouraTokenExpiry };
-    user.ouraAccessToken = undefined;
-    user.ouraRefreshToken = undefined;
-    user.ouraTokenExpiry = undefined;
+    gone = Object.fromEntries(ouraAuth.TOKEN_FIELDS.map((field) => [field, user[field]]));
+    for (const field of ouraAuth.TOKEN_FIELDS) user[field] = undefined;
     user.ouraLastError = undefined;
     // Locked: stay on Oura (disconnected) so no other source fills in.
     if (user.dataSource === 'oura' && !locked) user.dataSource = otherConnectedSource(user, 'oura');

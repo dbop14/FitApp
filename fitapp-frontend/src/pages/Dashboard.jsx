@@ -445,7 +445,8 @@ const Dashboard = () => {
       const fiveMinutesAgo = now - (5 * 60 * 1000);
       
       // Force refresh if no fitness data exists or if enough time has passed
-      const hasNoFitnessData = user.steps === null || user.steps === undefined || user.weight === null || user.weight === undefined;
+      // Steps are null, not undefined, when they were loaded but today has no data yet.
+      const hasNoFitnessData = user.steps === undefined || user.weight === null || user.weight === undefined;
       const shouldForceRefresh = !lastAutoRefresh || parseInt(lastAutoRefresh) < fiveMinutesAgo || hasNoFitnessData;
       
       if (shouldForceRefresh) {
@@ -793,7 +794,8 @@ const Dashboard = () => {
   const currentUserData = userData !== undefined ? userData : user
   // Changed condition: only require steps OR weight (not both) to hide the message
   // Steps are more critical, so if we have steps, we have fitness data
-  const hasFitnessData = (currentUserData?.steps !== null && currentUserData?.steps !== undefined) || (currentUserData?.weight !== null && currentUserData?.weight !== undefined)
+  // Steps of null are loaded too: today has no data yet.
+  const hasFitnessData = currentUserData?.steps !== undefined || (currentUserData?.weight !== null && currentUserData?.weight !== undefined)
   
   // Determine if all card data is ready to display
   // Wait for initial load of userData and challengesData from React Query
@@ -950,7 +952,7 @@ const Dashboard = () => {
 
             {/* Steps: progress toward the challenge goal, or plain steps outside a challenge */}
             {hasFitnessData && (() => {
-              const currentSteps = currentUserData.steps ?? 0
+              const currentSteps = currentUserData.steps ?? null
               if (activeChallenge?.stepGoal) {
                 const stepGoal = activeChallenge.stepGoal
                 const { achieved } = getStepProgress(stepGoal)

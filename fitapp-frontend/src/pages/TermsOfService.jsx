@@ -67,18 +67,18 @@ const TermsOfService = () => {
           
           <h3 className="text-lg font-semibold text-ink mt-6 mb-2">4.1 Data Accuracy</h3>
           <p>
-            FitApp relies on data from the data source you connect (Google Health, WHOOP or Oura), and on weights you type in. While we strive to provide accurate information, we cannot guarantee the accuracy, completeness, or reliability of fitness data. You acknowledge that:
+            FitApp relies on data from the data source you connect (Google Health, WHOOP or, while it is switched on in FitApp, Oura), and on weights you type in. While we strive to provide accurate information, we cannot guarantee the accuracy, completeness, or reliability of fitness data. You acknowledge that:
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>Fitness data may be subject to errors or delays</li>
-            <li>Data synchronization depends on third-party services (Google Health, WHOOP or Oura)</li>
-            <li>Oura counts a day from 4am to 4am, so steps between midnight and 4am count for the day before</li>
+            <li>Data synchronization depends on third-party services, including the data source you connect</li>
+            <li>If you use Oura: it counts a day from 4am to 4am, so steps between midnight and 4am count for the day before</li>
             <li>You are responsible for ensuring your fitness tracking devices are properly configured</li>
           </ul>
 
           <h3 className="text-lg font-semibold text-ink mt-6 mb-2">4.2 Data Source Permissions</h3>
           <p>
-            By connecting Google Health, WHOOP or Oura in Data Source Settings, you grant FitApp permission to:
+            By connecting a data source in Data Source Settings (Google Health, WHOOP or, while it is switched on in FitApp, Oura), you grant FitApp permission to:
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>Read your step counts</li>
@@ -87,7 +87,7 @@ const TermsOfService = () => {
             <li>Store and process this data to provide our Service</li>
           </ul>
           <p className="mt-4">
-            You may disconnect a data source at any time in Data Source Settings, or remove FitApp in your Google, WHOOP or Oura account. Your data then stops syncing. FitApp keeps the data it already has until you delete it. Our Privacy Policy explains how to delete it, and when a challenge has to finish or be left first.
+            You may disconnect a data source at any time in Data Source Settings, or remove FitApp in your account there. Your data then stops syncing. FitApp keeps the data it already has until you delete it. Our Privacy Policy explains how to delete it, and when a challenge has to finish or be left first.
           </p>
         </section>
 
@@ -247,7 +247,7 @@ const TermsOfService = () => {
         <section className="mb-8">
           <h2 className="text-xl font-semibold text-ink mt-8 mb-3 sm:text-2xl">11. Third-Party Services</h2>
           <p>
-            FitApp integrates with third-party services, including Google OAuth, Google Health, WHOOP and Oura. Your use of these services is subject to their respective terms of service and privacy policies. We are not responsible for:
+            FitApp integrates with third-party services, including Google OAuth, Google Health, WHOOP and, while it is switched on in FitApp, Oura. Your use of these services is subject to their respective terms of service and privacy policies. We are not responsible for:
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>The availability or functionality of third-party services</li>

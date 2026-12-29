@@ -11,7 +11,7 @@ const { ensureValidGoogleTokens } = require('../utils/googleAuth');
 const { fetchFitbitData, syncFitbitHistory } = require('../services/fitbitService');
 const { kgToLbs } = require('../utils/weightConversion');
 const { hasStepData, hasTypedWeight, TYPED_WEIGHT, syncedDay, uploadedWeightSource } = require('../services/health/dayOrigins');
-const { shownSteps } = require('../services/health');
+const { shownSteps, isServerSource, SELECTABLE_SOURCES } = require('../services/health');
 const { storing, hasDeleted, refuseDeleted } = require('../services/health/legacyStorage');
 
 // Everything here is the signed-in user's own data. Only the bot may act for someone else.
@@ -51,7 +51,7 @@ router.post('/userdata', (req, res) => storing(async (startStoring) => {
     // Server-synced sources are the authority for steps; ignore browser-pushed Google Fit data.
     if (steps !== undefined) {
       const owner = await User.findOne({ googleId }).select('dataSource oauthType').lean();
-      if (owner && ['google-health', 'whoop', 'oura', 'none', 'fitbit'].includes(owner.dataSource)) {
+      if (isServerSource(owner) || owner?.dataSource === 'fitbit') {
         return res.status(409).json({ error: `Steps for this user come from ${owner.dataSource}`, ignored: true });
       }
     }
@@ -1004,7 +1004,7 @@ router.put('/datasource', async (req, res) => {
   if (['google-fit', 'fitbit'].includes(dataSource)) {
     return res.status(400).json({ error: `${dataSource === 'fitbit' ? 'Fitbit' : 'Google Fit'} is no longer available. Connect Google Health${isOuraEnabled() ? ', WHOOP or Oura' : ' or WHOOP'}.` });
   }
-  const selectable = ['google-health', 'whoop', ...(isOuraEnabled() ? ['oura'] : [])];
+  const selectable = SELECTABLE_SOURCES.filter((source) => source !== 'oura' || isOuraEnabled());
   if (!selectable.includes(dataSource)) {
     return res.status(400).json({ error: `Invalid dataSource. Must be one of: ${selectable.join(', ')}` });
   }

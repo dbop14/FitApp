@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 /**
  * Responsive bar chart (SVG, theme aware).
  *
- * bars: [{ key, value, kind: 'met' | 'under' | 'muted', topLabel, bottomLabel, showLabel, isToday, isSelected, ariaLabel }]
+ * bars: [{ key, value (null: no data, drawn as a dash), kind: 'met' | 'under' | 'muted', topLabel, bottomLabel, showLabel, isToday, isSelected, ariaLabel }]
  * goal: optional number, drawn as a dashed teal line
  * onSelect(index): bar click / keyboard select
  */
@@ -100,6 +100,9 @@ const BarChart = ({ bars, goal, onSelect, height = 260, formatValue = (v) => v.t
                 className={KIND_CLASS[b.kind] || KIND_CLASS.under}
                 opacity={b.value > 0 ? 1 : 0.35}
               />
+              {b.value === null && (
+                <line x1={cx - 4} x2={cx + 4} y1={y(0) - 7} y2={y(0) - 7} className="stroke-[rgb(var(--ink-subtle))]" strokeWidth="2" strokeLinecap="round" />
+              )}
               {b.isToday && <circle cx={cx} cy={y(0) + 8} r="2.5" className="fill-blue-500" />}
               {b.showLabel !== false && (
                 <>

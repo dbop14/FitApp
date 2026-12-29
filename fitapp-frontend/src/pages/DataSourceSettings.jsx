@@ -8,7 +8,7 @@ import Button from '../components/ui/Button'
 import DeleteSourceDataModal from '../components/DeleteSourceDataModal'
 import OuraConsentModal from '../components/OuraConsentModal'
 import { forgetDeletedSource } from '../utils/healthCopies'
-import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, disconnectGoogleHealth, updateMaxHeartRate, startWhoopConnect, disconnectWhoop, startOuraConnect, disconnectOura } from '../utils/apiService'
+import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, startWhoopConnect, startOuraConnect, disconnectSource, updateMaxHeartRate } from '../utils/apiService'
 import { availableSources, OURA_DAY_NOTE, OURA_MEMBERSHIP_NOTE, OURA_WEIGHT_NOTE } from '../utils/dataSources'
 
 const GOOGLE_HEALTH_ERRORS = {
@@ -269,22 +269,27 @@ const DataSourceSettings = () => {
     }
   }
 
-  const handleDisconnectGoogleHealth = async () => {
+  const handleDisconnect = async (source) => {
+    const name = SOURCE_LABELS[source]
     setIsLoading(true)
     setError('')
     try {
       let result
       try {
-        result = await disconnectGoogleHealth()
+        result = await disconnectSource(source)
       } catch (err) {
         if (!err.locked || !window.confirm(`${err.message}\n\nDisconnect anyway?`)) throw err
-        result = await disconnectGoogleHealth({ confirm: true })
+        result = await disconnectSource(source, { confirm: true })
       }
-      setGoogleHealthConnected(false)
+      const setConnected = { 'google-health': setGoogleHealthConnected, whoop: setWhoopConnected, oura: setOuraConnected }[source]
+      setConnected(false)
+      if (source === 'oura') setOuraMembershipLapsed(false)
       setDataSource(result.dataSource || 'none')
-      setSuccess('Google Health disconnected')
+      setSuccess(source === 'oura'
+        ? 'Oura disconnected. If FitApp is still listed in your Oura account, you can remove it there.'
+        : `${name} disconnected`)
     } catch (err) {
-      setError(err.message || 'Could not disconnect Google Health')
+      setError(err.message || `Could not disconnect ${name}`)
     } finally {
       setIsLoading(false)
     }
@@ -301,27 +306,6 @@ const DataSourceSettings = () => {
     }
   }
 
-  const handleDisconnectWhoop = async () => {
-    setIsLoading(true)
-    setError('')
-    try {
-      let result
-      try {
-        result = await disconnectWhoop()
-      } catch (err) {
-        if (!err.locked || !window.confirm(`${err.message}\n\nDisconnect anyway?`)) throw err
-        result = await disconnectWhoop({ confirm: true })
-      }
-      setWhoopConnected(false)
-      setDataSource(result.dataSource || 'none')
-      setSuccess('WHOOP disconnected')
-    } catch (err) {
-      setError(err.message || 'Could not disconnect WHOOP')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
   const handleConnectOura = async () => {
     setIsLoading(true)
     setError('')
@@ -330,28 +314,6 @@ const DataSourceSettings = () => {
     } catch (err) {
       setAskingOuraConsent(false)
       setError(err.message || 'Could not start the Oura connection')
-      setIsLoading(false)
-    }
-  }
-
-  const handleDisconnectOura = async () => {
-    setIsLoading(true)
-    setError('')
-    try {
-      let result
-      try {
-        result = await disconnectOura()
-      } catch (err) {
-        if (!err.locked || !window.confirm(`${err.message}\n\nDisconnect anyway?`)) throw err
-        result = await disconnectOura({ confirm: true })
-      }
-      setOuraConnected(false)
-      setOuraMembershipLapsed(false)
-      setDataSource(result.dataSource || 'none')
-      setSuccess('Oura disconnected. If FitApp is still listed in your Oura account, you can remove it there.')
-    } catch (err) {
-      setError(err.message || 'Could not disconnect Oura')
-    } finally {
       setIsLoading(false)
     }
   }
@@ -503,7 +465,7 @@ const DataSourceSettings = () => {
                 icon="watch"
                 connected={whoopConnected}
                 onConnect={handleConnectWhoop}
-                onDisconnect={handleDisconnectWhoop}
+                onDisconnect={() => handleDisconnect('whoop')}
                 onDelete={askToDelete('whoop')}
                 connectLabel="Connect WHOOP"
                 blurb="Syncs steps, workouts (with heart-rate zones) and the body weight in your WHOOP profile. Sleep and recovery are not read."
@@ -522,7 +484,7 @@ const DataSourceSettings = () => {
                 icon="heart-pulse"
                 connected={googleHealthConnected}
                 onConnect={handleConnectGoogleHealth}
-                onDisconnect={handleDisconnectGoogleHealth}
+                onDisconnect={() => handleDisconnect('google-health')}
                 onDelete={askToDelete('google-health')}
                 connectLabel="Connect Google Health"
                 blurb="Syncs steps, workouts and weight from Fitbit devices and the Google Health app. Fitbit users: use this to reconnect."
@@ -571,7 +533,7 @@ const DataSourceSettings = () => {
                 icon="activity"
                 connected={ouraConnected}
                 onConnect={() => setAskingOuraConsent(true)}
-                onDisconnect={handleDisconnectOura}
+                onDisconnect={() => handleDisconnect('oura')}
                 onDelete={askToDelete('oura')}
                 connectLabel="Connect Oura"
                 blurb="Syncs your daily steps and the weight in your Oura profile. Needs an active Oura Membership. Sleep is not read."

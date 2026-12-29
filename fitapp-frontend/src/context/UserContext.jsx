@@ -660,7 +660,8 @@ export const UserProvider = ({ children }) => {
   // Auto-refresh fitness data if user has none when loaded from localStorage
   useEffect(() => {
     if (user?.sub && autoRefreshUserData && !isInitializing) {
-      const hasNoFitnessData = user.steps === null || user.steps === undefined || user.weight === null || user.weight === undefined;
+      // Steps are null, not undefined, when they were loaded but today has no data yet.
+      const hasNoFitnessData = user.steps === undefined || user.weight === null || user.weight === undefined;
       const dataSource = user?.dataSource || 'google-fit';
       
       // For Fitbit, always try to sync (backend handles token refresh)
@@ -789,12 +790,12 @@ export const UserProvider = ({ children }) => {
       if (!existingDates.has(dateKey)) {
         missingDays.push(new Date(d))
       } else {
-        // Check if existing entry has 0 steps
+        // Check if existing entry has 0 steps or no step data
         const existingEntry = existingHistory.find(e => {
           const entryDate = new Date(e.date).toISOString().split('T')[0]
           return entryDate === dateKey
         })
-        if (existingEntry && existingEntry.steps === 0) {
+        if (existingEntry && !existingEntry.steps) {
           missingDays.push(new Date(d))
         } else if (existingEntry && existingEntry.steps > 0 && (existingEntry.weight === null || existingEntry.weight === undefined)) {
           // Day has steps but no weight - need to fetch weight data
