@@ -1,7 +1,7 @@
 FROM alpine:3.23
 
 # The postgresql client may not be older than the server in docker-compose.yml
-RUN apk add --no-cache git jq mongodb-tools postgresql16-client restic tzdata
+RUN apk add --no-cache git jq mongodb-tools postgresql16-client restic sqlite tzdata
 
 ARG GIT_BRANCH=main
 RUN git clone --depth 1 --branch ${GIT_BRANCH} https://github.com/dbop14/FitApp.git /tmp/repo && \

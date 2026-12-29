@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Optional nightly backups for production: one encrypted restic backup of both databases, uploaded photos and Synapse's
   files, deleted after `BACKUP_KEEP_DAYS`, with a restore command. Off until `COMPOSE_PROFILES=backup`. See "Backup" in
-  `production/README.md`, which replaces instructions that backed up an empty volume.
+  `production/README.md`, which replaces instructions that backed up an empty volume. Works with Synapse on PostgreSQL
+  or SQLite.
 - Oura can be connected as a Data Source. Its daily steps sync, and so does the weight in the Oura profile: a
   change is recorded on the day FitApp notices it, and a typed weight wins. It is off until `OURA_ENABLED=true` and the
   `OURA_*` settings are filled in (`.env.example`). Before connecting, Users agree to what other Participants will
