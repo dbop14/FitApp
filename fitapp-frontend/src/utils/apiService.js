@@ -122,6 +122,21 @@ export const disconnectWhoop = async ({ confirm = false } = {}) => {
   return json;
 };
 
+// Only after the User agreed to what other Participants will see: the server saves the date.
+export const startOuraConnect = async () => {
+  const { ok, status, json } = await authedJson(`${getApiUrl()}/api/auth/oura/url`, { method: 'POST', body: JSON.stringify({ agreed: true }) });
+  if (status === 409 && json.locked) throw LockedError(json);
+  if (!ok) throw new Error(json.error || 'Could not start the Oura connection');
+  window.location.href = json.url;
+};
+
+export const disconnectOura = async ({ confirm = false } = {}) => {
+  const { ok, status, json } = await authedJson(`${getApiUrl()}/api/auth/oura/disconnect`, { method: 'POST', body: JSON.stringify({ confirm }) });
+  if (status === 409 && json.locked) throw LockedError(json);
+  if (!ok) throw new Error(json.error || 'Could not disconnect Oura');
+  return json;
+};
+
 const sourceDataUrl = (source, { unknownWeights = false } = {}) => `${getApiUrl()}/api/source-data/${source}?unknownWeights=${unknownWeights}`;
 
 // What "Delete my data" would delete for a source, what stays, and the Challenges that block it.

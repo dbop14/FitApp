@@ -42,6 +42,7 @@ export const localYmd = (d = new Date()) =>
 export const WEIGHT_SOURCE_NAMES = {
   manual: 'you',
   whoop: 'WHOOP',
+  oura: 'Oura',
   'google-health': 'Google Health',
   'google-fit': 'Google Fit',
   fitbit: 'Fitbit',

@@ -7,9 +7,9 @@ const FitnessHistorySchema = new mongoose.Schema({
   weight: { type: Number }, // Weight in lbs (can be null if not recorded that day)
   // Where the steps, the activity (Points v2 fields below) and the weight came from. Unset: no such data that day.
   // Read them with dayOrigins() in services/health/dayOrigins.js, which also covers older days.
-  stepsSource: { type: String, enum: ['google-fit', 'fitbit', 'google-health', 'whoop', 'unknown'] },
-  activitySource: { type: String, enum: ['google-health', 'whoop', 'unknown'] },
-  weightSource: { type: String, enum: ['google-fit', 'fitbit', 'google-health', 'whoop', 'manual', 'unknown'] },
+  stepsSource: { type: String, enum: ['google-fit', 'fitbit', 'google-health', 'whoop', 'oura', 'unknown'] },
+  activitySource: { type: String, enum: ['google-health', 'whoop', 'oura', 'unknown'] },
+  weightSource: { type: String, enum: ['google-fit', 'fitbit', 'google-health', 'whoop', 'oura', 'manual', 'unknown'] },
   source: { type: String, enum: ['google-fit', 'fitbit', 'manual', 'sync', 'google-health', 'whoop'] }, // older days only: one label for all
   // Points v2 (additive; absent on existing documents).
   effortPoints: { type: Number }, // from workouts of 10+ minutes: 1 per moderate minute, 2 per vigorous

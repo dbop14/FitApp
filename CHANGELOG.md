@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - UI overhaul
 
 ### Added
+- Oura can be connected as a Data Source and its daily steps sync. It is off until `OURA_ENABLED=true` and the
+  `OURA_*` settings are filled in (`.env.example`). Before connecting, Users agree to what other Participants will
+  see. Oura's day runs from 4am to 4am. Weight, workouts and "Delete my data" for Oura are not built yet.
 - "Delete my data" in Data Source Settings removes everything FitApp stored from Google Health or WHOOP and
   ends the connection. While a Challenge still uses the data, the app names it and says to leave it or wait
   for its Official Result (`docs/adr/0006`). Disconnecting still only stops syncing.

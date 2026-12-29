@@ -88,13 +88,19 @@ test('only running or upcoming v2 challenges hold a lock', async () => {
 
 // --- switching -------------------------------------------------------------------
 
-test('a legacy source may move once to either current source, and then stays there', async () => {
+test('a legacy source may move once to any current source, and then stays there', async (t) => {
+  process.env.OURA_ENABLED = 'true';
+  t.after(() => { delete process.env.OURA_ENABLED; });
   const put = (dataSource) => fetch(`${app.base}/api/user/datasource`, { method: 'PUT', headers: auth('u1'), body: JSON.stringify({ googleId: 'u1', dataSource }) });
 
   for (const legacy of ['google-fit', 'fitbit']) {
-    for (const [to, other, label] of [['google-health', 'whoop', /locked to Google Health/], ['whoop', 'google-health', /locked to WHOOP/]]) {
+    for (const [to, other, label] of [
+      ['google-health', 'whoop', /locked to Google Health/], ['google-health', 'oura', /locked to Google Health/],
+      ['whoop', 'google-health', /locked to WHOOP/], ['whoop', 'oura', /locked to WHOOP/],
+      ['oura', 'google-health', /locked to Oura/], ['oura', 'whoop', /locked to Oura/],
+    ]) {
       await resetTestDb();
-      await User.create({ googleId: 'u1', name: 'A', dataSource: legacy, googleHealthRefreshToken: 'r', whoopRefreshToken: 'w' });
+      await User.create({ googleId: 'u1', name: 'A', dataSource: legacy, googleHealthRefreshToken: 'r', whoopRefreshToken: 'w', ouraRefreshToken: 'o' });
       await join(await challenge('v2'), 'u1');
       assert.equal((await put(to)).status, 200, `${legacy} may move to ${to}`);
       assert.equal((await ChallengeParticipant.findOne({ userId: 'u1' })).lockedSource, to, 'lock moved');

@@ -4,6 +4,7 @@ import { UserContext } from '../context/UserContext'
 import { useChallenge } from '../context/ChallengeContext'
 import { fetchWithAuth, getApiUrl } from '../utils/apiService'
 import PageHeader from '../components/ui/PageHeader'
+import { OURA_DAY_NOTE } from '../utils/dataSources'
 import Icon from '../components/ui/Icon'
 import BarChart from '../components/ui/BarChart'
 
@@ -639,6 +640,7 @@ const StepsHistory = () => {
                 {activeChallenge?.scoringMode === 'v2'
                   ? 'In this Points v2 challenge you earn points for steps, a bonus each day you reach the goal, workouts (Effort Points) and strength sessions. Tap your row on the leaderboard for the full breakdown.'
                   : `Step points are earned when you meet your daily step goal. Each day you reach ${stepGoal.toLocaleString()} steps, you earn a step point.`}
+                {user?.dataSource === 'oura' && ` ${OURA_DAY_NOTE}`}
               </p>
             </div>
           </div>

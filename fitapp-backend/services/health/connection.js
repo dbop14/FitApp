@@ -2,7 +2,9 @@
 // disconnect, or delete the source's data, while it runs. Its tokens may not be written
 // back after that, also when the User has connected again since.
 
-const FIELD_PREFIX = { 'google-health': 'googleHealth', whoop: 'whoop' };
+const User = require('../../models/User');
+
+const FIELD_PREFIX = { 'google-health': 'googleHealth', whoop: 'whoop', oura: 'oura' };
 
 // A filter that matches the stored User only while the connection `user` was loaded with exists.
 function stillConnected(user, source) {
@@ -26,4 +28,10 @@ async function saveIfConnected(user, source) {
   }
 }
 
-module.exports = { stillConnected, saveIfConnected };
+// Why the source refused the last sync, for the reconnect banner and the settings page.
+async function recordError(user, source, lastError) {
+  const field = `${FIELD_PREFIX[source]}LastError`;
+  await User.updateOne({ googleId: user.googleId, ...stillConnected(user, source) }, { $set: { [field]: lastError } });
+}
+
+module.exports = { stillConnected, saveIfConnected, recordError };
