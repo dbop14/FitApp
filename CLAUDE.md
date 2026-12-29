@@ -26,7 +26,7 @@ FitApp is a private fitness-challenge app for friends and family, self-hosted on
 Before changing anything, know that:
 
 - **Classic scoring is frozen.** New scoring work goes in Points v2 (`fitapp-backend/services/scoring/`, with its numbers in `config/scoringV2.js`). See `docs/adr/0001-classic-scoring-is-frozen.md`.
-- **Google Fit and Fitbit are Legacy Sources.** Do no new work on them, except letting Users delete the data they left behind ([#46](https://github.com/dbop14/FitApp/issues/46)). Google Health, WHOOP and Oura are the current Data Sources; Oura isn't built yet ([#36](https://github.com/dbop14/FitApp/issues/36)).
+- **Google Fit and Fitbit are Legacy Sources.** Do no new work on them, except letting Users delete the data they left behind ([#46](https://github.com/dbop14/FitApp/issues/46)). Google Health, WHOOP and Oura are the current Data Sources; Oura is built except for workouts ([#50](https://github.com/dbop14/FitApp/issues/50)).
 - **Days are calendar days in `APP_TIMEZONE`** (America/New_York by default), not UTC. The one exception is Oura's daily steps: Oura's day runs from 4am to 4am and can't be split at midnight, so use its total for the day Oura gives it.
 - **The glossary and ADRs describe the intended design.** Where the code differs, check GitHub Issues before assuming either is wrong.
 - **Hostnames, ports and tunnels are fixed.** Read `docs/AI_CONFIGURATION_REFERENCE.md` before touching them.

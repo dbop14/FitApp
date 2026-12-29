@@ -89,6 +89,7 @@ New environment variables (names only):
 | `GOOGLE_HEALTH_CLIENT_ID`, `GOOGLE_HEALTH_CLIENT_SECRET` | OAuth client for health access (may be the same Web client as sign-in) |
 | `GOOGLE_HEALTH_REDIRECT_URI` | callback URL below |
 | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET`, `WHOOP_REDIRECT_URI` | Whoop OAuth |
+| `OURA_ENABLED`, `OURA_CLIENT_ID`, `OURA_CLIENT_SECRET`, `OURA_REDIRECT_URI` | Oura switch and OAuth |
 
 Redirect URIs to register in the Google Cloud console (Web application client):
 
@@ -98,6 +99,8 @@ Redirect URIs to register in the Google Cloud console (Web application client):
 | Production | `https://fitappbackend.herringm.com/api/auth/google-health/callback` |
 
 And for Whoop: `https://fitappdevbackend.herringm.com/api/auth/whoop/callback` and `https://fitappbackend.herringm.com/api/auth/whoop/callback`.
+
+For Oura: `https://fitappdevbackend.herringm.com/api/auth/oura/callback` and `https://fitappbackend.herringm.com/api/auth/oura/callback`.
 
 Scopes to request (and to add on the consent screen):
 

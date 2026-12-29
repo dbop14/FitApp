@@ -173,7 +173,6 @@ async function buildClassicLeaderboard(challenge) {
     // Total points = step points + weight loss points (always included)
     const finalPoints = stepPoints + weightLossPoints;
     
-    console.log(`📊 ${user?.name || p.userId} - ${stepPoints} step points + ${weightLossPoints} weight loss = ${finalPoints} total`);
     
     // Check if step goal is achieved today
     const stepGoalMet = challenge && user?.steps && (user.steps >= challenge.stepGoal);

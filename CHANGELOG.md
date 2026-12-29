@@ -8,13 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - UI overhaul
 
 ### Added
+- Oura can be connected as a Data Source. Its daily steps sync, and so does the weight in the Oura profile: a
+  change is recorded on the day FitApp notices it, and a typed weight wins. It is off until `OURA_ENABLED=true` and the
+  `OURA_*` settings are filled in (`.env.example`). Before connecting, Users agree to what other Participants will
+  see. Oura's day runs from 4am to 4am. Workouts are not built yet.
 - "Delete my data" in Data Source Settings removes everything FitApp stored from Google Health or WHOOP and
   ends the connection. While a Challenge still uses the data, the app names it and says to leave it or wait
   for its Official Result (`docs/adr/0006`). Disconnecting still only stops syncing.
 - "Delete my data" also covers old Google Fit and Fitbit data, for Users who have some. After that FitApp takes
   nothing more from that source, also from older versions of the app that are still open on a phone.
+- "Delete my data" covers Oura too, also while Oura is switched off. It deletes the record of agreement as well, so
+  connecting again asks again.
+- The privacy policy and terms cover Oura, what other Participants see of someone's weight, and how to delete one
+  source's data. The sign-in and home pages name Oura only while it is on: `GET /api/auth/oura/enabled` tells them,
+  without a sign-in.
 
 ### Security
+- The logs no longer contain steps, weights or points, except while syncing from Google Fit or Fitbit. Logs
+  written before this change may still contain them; the privacy policy says so.
 - Access and refresh tokens of every Data Source and Legacy Source are encrypted in the database. The
   backend needs a `TOKEN_ENCRYPTION_KEY` to start: see `production/README.md`. After deploying, back up
   MongoDB and run `node scripts/encryptTokens.js --apply` in the backend container once, to encrypt
@@ -36,6 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Challenge photos must really be JPG, PNG, GIF or WebP images; the file's name and label are ignored.
 
 ### Fixed
+- A day without step data shows as missing, not as 0 steps, on the Dashboard and in Steps History, for every source.
+- Two sources connected at the same moment can no longer both use the one switch a Challenge allows: only one
+  connects, and the other is refused.
+- The privacy policy and terms give the date they last changed, not today's date. The older copy at
+  `/privacy-policy.html` is gone, and that address leads to the current policy.
 - An installed app updates itself when it is opened or returned to, without being deleted and reinstalled
 - The app checks for new chat messages every 10 seconds again, not over 100 times a second.
 - Challenge photos upload on a new server, and a failed photo no longer deletes the new challenge.

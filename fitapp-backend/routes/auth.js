@@ -4,7 +4,7 @@ const router = express.Router();
 const { google } = require('googleapis');
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
-const { hasDeleted } = require('../services/health/legacyStorage');
+const { hasDeleted, takeTurn } = require('../services/health/legacyStorage');
 
 // You should store these in environment variables
 const CLIENT_ID = process.env.GOOGLE_CLIENT_ID || 'YOUR_CLIENT_ID';
@@ -338,7 +338,7 @@ router.get('/auth/fitbit/callback', async (req, res) => {
 // Google Health API connection (behind GOOGLE_HEALTH_ENABLED)
 // ---------------------------------------------------------------------------
 const authenticateJWT = require('../middleware/auth');
-const { isGoogleHealthEnabled, CONNECT_BACKFILL_DAYS } = require('../config/healthSources');
+const { isGoogleHealthEnabled, isOuraEnabled, CONNECT_BACKFILL_DAYS } = require('../config/healthSources');
 const googleHealthAuth = require('../utils/googleHealthAuth');
 const sourceLock = require('../services/health/sourceLock');
 
@@ -370,6 +370,19 @@ function backfillAfterConnect(user, label) {
       console.error(`❌ ${label} backfill failed for ${googleId}: ${err.message}`);
     }
   });
+}
+
+// Fitbit's service is gone, so its tokens are useless once another source is connected.
+const NO_FITBIT_TOKENS = { fitbitAccessToken: undefined, fitbitRefreshToken: undefined, fitbitTokenExpiry: undefined };
+
+// After disconnecting the active source: another connected one, or none.
+function otherConnectedSource(user, leaving) {
+  const connected = {
+    'google-health': user.googleHealthRefreshToken,
+    whoop: user.whoopRefreshToken,
+    oura: isOuraEnabled() && user.ouraRefreshToken,
+  };
+  return Object.keys(connected).find((source) => source !== leaving && connected[source]) || 'none';
 }
 
 // Step 1: the signed-in app asks for the consent URL (JWT required), then navigates to it.
@@ -405,14 +418,7 @@ router.get('/auth/google-health/callback', async (req, res) => {
     const missing = require('../config/healthSources').GOOGLE_HEALTH_SCOPES.filter((sc) => !tokens.scope.includes(sc));
     if (missing.length) return back({ googleHealth: 'error', reason: 'scopes' });
 
-    // Hold the new tokens on the document but do not switch over until a test read works.
-    const previous = {
-      oauthType: user.oauthType,
-      dataSource: user.dataSource,
-      googleHealthAccessToken: user.googleHealthAccessToken,
-      googleHealthRefreshToken: user.googleHealthRefreshToken,
-      googleHealthTokenExpiry: user.googleHealthTokenExpiry,
-    };
+    // For the test read only: this User isn't saved.
     user.googleHealthAccessToken = tokens.accessToken;
     user.googleHealthRefreshToken = tokens.refreshToken || user.googleHealthRefreshToken;
     user.googleHealthTokenExpiry = tokens.expiry;
@@ -424,26 +430,24 @@ router.get('/auth/google-health/callback', async (req, res) => {
       await googleHealth.getDailySteps(user, today, today);
     } catch (err) {
       // e.g. ACCOUNT_NOT_LINKED: a legacy Fitbit login that has not moved to Google.
-      Object.assign(user, previous);
-      await user.save().catch(() => {});
       console.error(`❌ Google Health test read failed for user ${googleId}: ${err.message}`);
       return back({ googleHealth: 'error', reason: err.code || `http_${err.status || 'unknown'}` });
     }
 
     // Cut over: one active health integration per user.
-    const legacyFitbitToken = user.fitbitAccessToken;
-    user.oauthType = 'google';
-    user.dataSource = 'google-health';
-    user.googleHealthConnectedAt = new Date();
-    user.googleHealthLastError = undefined;
-    user.fitbitAccessToken = undefined;
-    user.fitbitRefreshToken = undefined;
-    user.fitbitTokenExpiry = undefined;
-    await user.save();
-    if (lock.upgrade) await sourceLock.moveLocks(googleId, 'google-health');
-    console.log(`✅ User ${googleId} connected Google Health${legacyFitbitToken ? ' (legacy Fitbit tokens cleared)' : ''}`);
+    const switched = await sourceLock.switchSource(googleId, 'google-health', (current) => current.set({
+      oauthType: 'google',
+      googleHealthAccessToken: user.googleHealthAccessToken,
+      googleHealthRefreshToken: user.googleHealthRefreshToken,
+      googleHealthTokenExpiry: user.googleHealthTokenExpiry,
+      googleHealthConnectedAt: new Date(),
+      googleHealthLastError: undefined,
+      ...NO_FITBIT_TOKENS,
+    }));
+    if (!switched.ok) return back({ googleHealth: 'error', reason: 'locked' });
+    console.log(`✅ User ${googleId} connected Google Health`);
 
-    backfillAfterConnect(user, 'Google Health');
+    backfillAfterConnect(switched.user, 'Google Health');
 
     return back({ googleHealth: 'connected' });
   } catch (err) {
@@ -467,7 +471,7 @@ router.post('/auth/google-health/disconnect', authenticateJWT, async (req, res) 
   user.googleHealthLastError = undefined;
   // Locked: stay on Google Health (disconnected) so no other source fills in.
   if (user.dataSource === 'google-health' && !locked) {
-    user.dataSource = user.whoopRefreshToken ? 'whoop' : 'none';
+    user.dataSource = otherConnectedSource(user, 'google-health');
     user.oauthType = undefined;
   }
   await user.save();
@@ -493,32 +497,21 @@ router.get('/auth/whoop/callback', async (req, res) => {
   const back = (params) => res.redirect(`${frontendBase(req)}/data-source-settings?${new URLSearchParams(params)}`);
   if (!isWhoopEnabled()) return back({ whoop: 'error', reason: 'disabled' });
   const { code, state, error } = req.query;
-  // Clear the state even when the user declined.
+  // This uses up the state, also when the user declined.
   const user = await whoopAuth.consumeState(String(state || '')).catch(() => null);
   if (!user) return back({ whoop: 'error', reason: 'expired' });
-  if (error) {
-    await user.save().catch(() => {});
-    return back({ whoop: 'error', reason: String(error) });
-  }
+  if (error) return back({ whoop: 'error', reason: String(error) });
   const googleId = user.googleId;
   const lock = await sourceLock.checkSwitch(googleId, 'whoop');
-  if (!lock.ok) {
-    await user.save().catch(() => {});
-    return back({ whoop: 'error', reason: 'locked' });
-  }
+  if (!lock.ok) return back({ whoop: 'error', reason: 'locked' });
   try {
     const tokens = await whoopAuth.exchangeCode(String(code || ''));
     const granted = tokens.scope.split(/\s+/);
     if (WHOOP_DATA_SCOPES.some((sc) => !granted.includes(sc)) || !tokens.refreshToken) {
-      await user.save().catch(() => {});
       return back({ whoop: 'error', reason: 'scopes' });
     }
 
-    const previous = {
-      whoopAccessToken: user.whoopAccessToken,
-      whoopRefreshToken: user.whoopRefreshToken,
-      whoopTokenExpiry: user.whoopTokenExpiry,
-    };
+    // For the test read only: this User isn't saved.
     user.whoopAccessToken = tokens.accessToken;
     user.whoopRefreshToken = tokens.refreshToken;
     user.whoopTokenExpiry = tokens.expiry;
@@ -528,28 +521,26 @@ router.get('/auth/whoop/callback', async (req, res) => {
     try {
       profile = await whoop.getProfile(user);
     } catch (err) {
-      Object.assign(user, previous);
-      await user.save().catch(() => {});
       console.error(`❌ WHOOP test read failed for user ${googleId}: ${err.message}`);
       return back({ whoop: 'error', reason: err.code || `http_${err.status || 'unknown'}` });
     }
 
     // Cut over: WHOOP becomes the active source. Other connections stay stored
     // so the user can switch back; dead Fitbit tokens are cleared.
-    user.dataSource = 'whoop';
-    user.whoopUserId = profile.userId || undefined;
-    user.whoopConnectedAt = new Date();
-    user.whoopLastError = undefined;
-    user.fitbitAccessToken = undefined;
-    user.fitbitRefreshToken = undefined;
-    user.fitbitTokenExpiry = undefined;
-    await user.save();
-    if (lock.upgrade) await sourceLock.moveLocks(googleId, 'whoop');
+    const switched = await sourceLock.switchSource(googleId, 'whoop', (current) => current.set({
+      whoopAccessToken: user.whoopAccessToken,
+      whoopRefreshToken: user.whoopRefreshToken,
+      whoopTokenExpiry: user.whoopTokenExpiry,
+      whoopUserId: profile.userId || undefined,
+      whoopConnectedAt: new Date(),
+      whoopLastError: undefined,
+      ...NO_FITBIT_TOKENS,
+    }));
+    if (!switched.ok) return back({ whoop: 'error', reason: 'locked' });
     console.log(`✅ User ${googleId} connected WHOOP`);
-    backfillAfterConnect(user, 'WHOOP');
+    backfillAfterConnect(switched.user, 'WHOOP');
     return back({ whoop: 'connected' });
   } catch (err) {
-    await user.save().catch(() => {});
     console.error(`❌ WHOOP connect failed for user ${googleId}: ${err.message}`);
     return back({ whoop: 'error', reason: err.code || 'exchange' });
   }
@@ -570,10 +561,105 @@ router.post('/auth/whoop/disconnect', authenticateJWT, async (req, res) => {
   user.whoopUserId = undefined;
   // Locked: stay on WHOOP (disconnected) so no other source fills in.
   if (user.dataSource === 'whoop' && !locked) {
-    user.dataSource = user.googleHealthRefreshToken ? 'google-health' : 'none';
+    user.dataSource = otherConnectedSource(user, 'whoop');
   }
   await user.save();
   res.json({ dataSource: user.dataSource });
+});
+
+// ---------------------------------------------------------------------------
+// Oura connection (behind OURA_ENABLED)
+// ---------------------------------------------------------------------------
+const ouraAuth = require('../utils/ouraAuth');
+
+// Public: the sign-in and home pages name Oura only while it is on, and nobody is signed in there.
+router.get('/auth/oura/enabled', (req, res) => res.json({ enabled: isOuraEnabled() }));
+
+// POST { agreed: true }: the User has seen what other Participants will see, and agrees.
+router.post('/auth/oura/url', authenticateJWT, async (req, res) => {
+  if (!isOuraEnabled()) return res.status(404).json({ error: 'Oura is not enabled' });
+  if (req.body?.agreed !== true) return res.status(400).json({ error: 'Agree to what other participants will see before connecting Oura.' });
+  const user = await User.findOne({ googleId: req.user.googleId });
+  if (!user) return res.status(403).json({ error: 'Sign in first' });
+  const lock = await sourceLock.checkSwitch(user.googleId, 'oura');
+  if (!lock.ok) return res.status(409).json({ error: lock.message, locked: true });
+  res.json({ url: await ouraAuth.buildAuthUrl(user) });
+});
+
+router.get('/auth/oura/callback', async (req, res) => {
+  const back = (params) => res.redirect(`${frontendBase(req)}/data-source-settings?${new URLSearchParams(params)}`);
+  const failed = (reason, extra) => back({ oura: 'error', reason, ...extra });
+  if (!isOuraEnabled()) return failed('disabled');
+  const { code, state, error } = req.query;
+  const user = await ouraAuth.consumeState(state).catch(() => null);
+  if (!user) return failed('expired');
+  if (error) return failed(error === 'access_denied' ? 'access_denied' : 'exchange');
+  const { googleId } = user;
+  try {
+    const lock = await sourceLock.checkSwitch(googleId, 'oura');
+    if (!lock.ok) return failed('locked');
+
+    // Nothing is stored until Oura has answered a read for every permission.
+    const tokens = await ouraAuth.exchangeCode(String(code || ''));
+    if (!tokens.ouraRefreshToken) return failed('exchange');
+    const oura = require('../services/health/oura');
+    const { todayYmd } = require('../services/health');
+    try {
+      await oura.checkAccess(tokens.ouraAccessToken, todayYmd());
+    } catch (err) {
+      console.error(`❌ Oura access check failed for user ${googleId}: ${err.message}`);
+      if (err.kind === 'permission') return failed('scopes', { missing: err.missing.join(',') });
+      if (err.kind === 'refused') return failed('refused', { missing: err.missing.join(',') });
+      return failed({ membership: 'membership', temporary: 'temporary' }[err.kind] || 'exchange');
+    }
+
+    // Cut over: Oura becomes the active source. Other connections stay stored so the
+    // user can switch back; dead Fitbit tokens are cleared.
+    let switched;
+    try {
+      switched = await sourceLock.switchSource(googleId, 'oura', (current) => {
+        // The User may have deleted their Oura data meanwhile, and their agreement with it.
+        if (!current.ouraConsentAt) throw new Error('The agreement was deleted');
+        current.set({ ...tokens, ouraConnectedAt: new Date(), ouraLastError: undefined, ...NO_FITBIT_TOKENS });
+      });
+    } finally {
+      if (!switched?.ok) await ouraAuth.revokeAccess(tokens);
+    }
+    if (!switched.ok) return failed('locked');
+    console.log(`✅ User ${googleId} connected Oura`);
+    backfillAfterConnect(switched.user, 'Oura');
+    return back({ oura: 'connected' });
+  } catch (err) {
+    console.error(`❌ Oura connect failed for user ${googleId}: ${err.message}`);
+    return failed(err.kind === 'temporary' ? 'temporary' : 'exchange');
+  }
+});
+
+// Works with Oura switched off too: a User can always end the connection.
+router.post('/auth/oura/disconnect', authenticateJWT, async (req, res) => {
+  const { googleId } = req.user;
+  let gone;
+  let dataSource;
+  const done = await takeTurn(googleId); // a running token refresh finishes and saves first
+  try {
+    const user = await User.findOne({ googleId });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    const locked = await sourceLock.isLockedTo(googleId, 'oura');
+    if (locked && req.body?.confirm !== true) {
+      return res.status(409).json({ locked: true, error: 'Oura is your locked source for a Points v2 challenge. Disconnecting stops your steps counting until you reconnect.' });
+    }
+    gone = Object.fromEntries(ouraAuth.TOKEN_FIELDS.map((field) => [field, user[field]]));
+    for (const field of ouraAuth.TOKEN_FIELDS) user[field] = undefined;
+    user.ouraLastError = undefined;
+    // Locked: stay on Oura (disconnected) so no other source fills in.
+    if (user.dataSource === 'oura' && !locked) user.dataSource = otherConnectedSource(user, 'oura');
+    await user.save();
+    dataSource = user.dataSource;
+  } finally {
+    done();
+  }
+  await ouraAuth.revokeAccess(gone);
+  res.json({ dataSource });
 });
 
 module.exports = router;

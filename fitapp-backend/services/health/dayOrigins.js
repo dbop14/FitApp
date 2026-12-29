@@ -7,7 +7,7 @@
 
 const FitnessHistory = require('../../models/FitnessHistory');
 
-const DATA_SOURCES = ['google-fit', 'fitbit', 'google-health', 'whoop'];
+const DATA_SOURCES = ['google-fit', 'fitbit', 'google-health', 'whoop', 'oura'];
 const LEGACY_SOURCES = ['google-fit', 'fitbit']; // these never reported activity
 const ACTIVITY_FIELDS = ['effortPoints', 'moderateMinutes', 'vigorousMinutes', 'strengthSessions'];
 

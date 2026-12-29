@@ -16,13 +16,15 @@ const ChatMessage = require('../../models/ChatMessage');
 const FitnessHistory = require('../../models/FitnessHistory');
 const User = require('../../models/User');
 const { revokeToken } = require('../../utils/googleHealthAuth');
-const { revokeAccess } = require('../../utils/whoopAuth');
+const whoopAuth = require('../../utils/whoopAuth');
+const ouraAuth = require('../../utils/ouraAuth');
+const { isOuraEnabled } = require('../../config/healthSources');
 const { WEEK_LENGTH_DAYS } = require('../../config/scoringV2');
 const { freezeIfDue } = require('../scoring/freezeResult');
 const { storedWeightLossPercentage } = require('../scoring/weightLoss');
 const { toYmd, addDays, challengeDay, hasStarted, isPastOfficialAt, scoresAreClosed } = require('../scoring/officialResult');
 const { ACTIVITY_FIELDS, dayOrigins } = require('./dayOrigins');
-const { getHealthSourceName } = require('./index');
+const { getHealthSourceName, PROFILE_WEIGHT_FIELD } = require('./index');
 const { takeTurn } = require('./legacyStorage');
 const { isLockedTo } = require('./sourceLock');
 
@@ -51,7 +53,14 @@ const SOURCES = {
     data: ['whoopAccessToken', 'whoopRefreshToken', 'whoopConnectedAt', 'whoopUserId', 'profileWeightLbs'],
     other: ['whoopTokenExpiry', 'whoopLastError', 'whoopOAuthState', 'whoopOAuthStateExpiry'],
     connected: (user) => Boolean(user.whoopRefreshToken),
-    revoke: (gone) => revokeAccess(gone),
+    revoke: (gone) => whoopAuth.revokeAccess(gone),
+  },
+  oura: { // works with Oura switched off too
+    // The record of agreement counts as data, so someone who agreed but never connected can delete it.
+    data: ['ouraAccessToken', 'ouraRefreshToken', 'ouraConnectedAt', 'ouraConsentAt', 'ouraProfileWeightLbs'],
+    other: ['ouraTokenExpiry', 'ouraLastError', 'ouraOAuthState', 'ouraOAuthStateExpiry'],
+    connected: (user) => isOuraEnabled() && Boolean(user.ouraRefreshToken),
+    revoke: (gone) => ouraAuth.revokeAccess(gone),
   },
   'google-fit': { // these tokens are only the Google Fit grant, not the FitApp sign-in
     legacy: true,
@@ -116,7 +125,9 @@ const isAmong = (weights, value) => weights.some((w) => Math.abs(w - value) < 0.
 function planWeightCopies(user, participants, days, source, unknownWeights) {
   const kept = days.filter((d) => d.weight.stays).map((d) => d.row.weight);
   const gone = days.filter((d) => d.weight.goes).map((d) => d.row.weight);
-  if (user.profileWeightLbs > 0) (SOURCES[source].data.includes('profileWeightLbs') ? gone : kept).push(user.profileWeightLbs);
+  for (const [owner, field] of Object.entries(PROFILE_WEIGHT_FIELD)) {
+    if (user[field] > 0) (owner === source ? gone : kept).push(user[field]);
+  }
 
   // The Weigh-in it came from, if known, says more than an equal weight on another day.
   const dayOf = (ymd) => days.find((d) => d.ymd === ymd);

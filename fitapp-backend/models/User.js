@@ -18,9 +18,11 @@ const UserSchema = new mongoose.Schema({
   picture: String, // Add profile picture field
   steps: Number,
   weight: Number,
-  // Last undated profile weight a source reported (WHOOP), in lbs. A new reading is
-  // logged only when this changes, so a manual correction is not undone next sync.
-  profileWeightLbs: Number,
+  // Last undated profile weight a source reported, in lbs. A new reading is logged only when
+  // this changes, so a manual correction is not undone next sync. One field per source, so
+  // switching doesn't compare two profiles and deleting one source's data leaves the other's.
+  profileWeightLbs: Number, // WHOOP
+  ouraProfileWeightLbs: Number,
   lastSync: Date,
   accessToken: connectionToken,
   refreshToken: connectionToken,
@@ -28,7 +30,7 @@ const UserSchema = new mongoose.Schema({
   // 'google-fit' and 'fitbit' are legacy: kept for existing users, no longer selectable.
   // 'none' = signed up after Google Fit was retired and has not connected a source yet.
   // The default stays 'google-fit' so older records without the field keep their meaning.
-  dataSource: { type: String, enum: ['google-fit', 'fitbit', 'google-health', 'whoop', 'none'], default: 'google-fit' },
+  dataSource: { type: String, enum: ['google-fit', 'fitbit', 'google-health', 'whoop', 'oura', 'none'], default: 'google-fit' },
   fitbitAccessToken: connectionToken,
   fitbitRefreshToken: connectionToken,
   fitbitTokenExpiry: Number,
@@ -55,7 +57,20 @@ const UserSchema = new mongoose.Schema({
   whoopConnectedAt: Date,
   whoopLastError: String, // e.g. 'invalid_grant' when the user must reconnect
   whoopOAuthState: String, // 8-character nonce for the connect redirect
-  whoopOAuthStateExpiry: Date
+  whoopOAuthStateExpiry: Date,
+  // Oura (dataSource 'oura'). Refresh tokens work once.
+  ouraAccessToken: connectionToken,
+  ouraRefreshToken: connectionToken,
+  ouraTokenExpiry: Number,
+  ouraConnectedAt: Date,
+  // Why the last sync was refused; cleared by the next one that works. 'invalid_grant' or
+  // 'permission': must reconnect. 'membership': the Oura Membership has probably lapsed.
+  ouraLastError: String,
+  // When the User last agreed to what other Participants see. Asked on every connect and
+  // kept when they disconnect.
+  ouraConsentAt: Date,
+  ouraOAuthState: String, // one-time value for the connect redirect
+  ouraOAuthStateExpiry: Date
 });
 
 const TOKEN_FIELDS = Object.keys(UserSchema.paths).filter((path) => UserSchema.paths[path].options.connectionToken);

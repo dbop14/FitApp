@@ -77,7 +77,7 @@ const OAuthCallback = () => {
           name: userData.name || email?.split('@')[0] || 'User',
           email: email || userData.email,
           picture: userData.picture || null,
-          steps: userData.steps || 0,
+          steps: userData.steps ?? null, // null: no data for today yet
           weight: userData.weight || null,
           lastSync: userData.lastSync || null,
           dataSource: userData.dataSource || 'google-fit' // Preserve data source preference

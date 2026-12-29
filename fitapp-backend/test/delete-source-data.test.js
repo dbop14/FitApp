@@ -218,6 +218,17 @@ test('Google Health: the token is revoked, and WHOOP becomes the active source i
   assert.equal((await day(-2)).steps, 5000);
 });
 
+test('Oura becomes the active source if it is connected, unless it is switched off', async () => {
+  for (const [enabled, expected] of [['true', 'oura'], ['false', 'none']]) {
+    process.env.OURA_ENABLED = enabled;
+    await User.deleteMany();
+    await user({ ouraRefreshToken: 'ou-refresh', ouraConnectedAt: new Date() });
+    assert.equal((await deleted()).dataSource, expected);
+    assert.ok((await storedUser()).ouraRefreshToken);
+  }
+  delete process.env.OURA_ENABLED;
+});
+
 test('deleting a source that isn\'t active changes nothing about the active one', async () => {
   await user({ ...GOOGLE, dataSource: 'google-health', steps: 4000 });
   await seed(0, { steps: 4000, stepsSource: 'google-health' });
@@ -263,7 +274,7 @@ test('only the signed-in User\'s own data, and only sources that can be deleted'
   await User.create({ googleId: 'u2', name: 'Bob', ...WHOOP });
   assert.equal((await realFetch(`${app.base}/api/source-data/whoop`, { method: 'DELETE' })).status, 401);
   assert.equal((await realFetch(`${app.base}/api/source-data/whoop?googleId=u1`, { method: 'DELETE', headers: { 'x-bot-secret': process.env.BOT_PASSWORD } })).status, 403);
-  for (const source of ['oura', 'constructor']) assert.equal((await del(source)).status, 404);
+  for (const source of ['garmin', 'constructor']) assert.equal((await del(source)).status, 404);
   await call('DELETE', '/api/source-data/whoop?googleId=u1', { googleId: 'u1' }, 'u2');
   assert.equal((await day(-1)).steps, 5000);
   assert.equal(await FitnessHistory.countDocuments({ userId: 'u2' }), 0);
@@ -507,6 +518,33 @@ test('copies that match no stored weight count once each, and go only if the Use
   assert.deepEqual(await copies(), [undefined, undefined, undefined, 192]);
   assert.deepEqual([(await record(c)).weightLossPercentage, (await record(c)).points], [2, 2]);
   assert.deepEqual(await offered(), []);
+});
+
+for (const [source, other] of [['whoop', 'oura'], ['oura', 'whoop']]) {
+  test(`deleting ${source} data keeps the weight of the ${other} profile, days and hand-typed weights`, async () => {
+    const PROFILE = { whoop: 'profileWeightLbs', oura: 'ouraProfileWeightLbs' };
+    const closed = { from: -30, to: -20, officialResultAt: daysFromToday(-19) };
+    await user({ weight: 180, [PROFILE[source]]: 170, [PROFILE[other]]: 180 });
+    const c = await challenge({ ...closed, participant: { startingWeight: 180, finalWeight: 170, lastWeight: 190 } });
+    await seed(-20, { steps: 5000, stepsSource: source, weight: 190, weightSource: 'manual' });
+    await seed(-21, { steps: 6000, stepsSource: other, effortPoints: 10, activitySource: other, weight: 181, weightSource: other });
+    await seed(-22, { steps: 7000, stepsSource: 'google-health', weight: 182, weightSource: source });
+    assert.equal((await preview(source)).body.unknownWeights, 0, 'both profile weights have a known source');
+    await deleted(source);
+    const u = await storedUser();
+    assert.deepEqual([u.weight, u[PROFILE[source]], u[PROFILE[other]]], [180, undefined, 180]);
+    const p = await record(c);
+    assert.deepEqual([p.startingWeight, p.finalWeight, p.lastWeight], [180, undefined, 190]);
+    assert.deepEqual([(await day(-20)).steps, (await day(-20)).weight], [null, 190]);
+    const kept = await day(-21);
+    assert.deepEqual([kept.steps, kept.effortPoints, kept.weight], [6000, 10, 181]);
+    assert.deepEqual([(await day(-22)).steps, (await day(-22)).weight], [7000, undefined]);
+  });
+}
+
+test('a weight that came from the Oura profile is not offered as possible Google Fit data', async () => {
+  await user({ dataSource: 'oura', weight: 180, ouraProfileWeightLbs: 180 });
+  assert.deepEqual((await call('GET', '/api/user/datasource?googleId=u1')).body.sourcesWithData, ['whoop', 'oura']);
 });
 
 test('a copy of the weight in the WHOOP profile belongs to WHOOP', async () => {

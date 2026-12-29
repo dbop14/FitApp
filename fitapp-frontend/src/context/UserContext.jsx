@@ -575,7 +575,7 @@ export const UserProvider = ({ children }) => {
       
       // Check user's data source preference. Server-synced sources (Fitbit,
       // Google Health) are pulled by the backend; only Google Fit syncs in the browser.
-      if (dataSource === 'fitbit' || dataSource === 'google-health' || dataSource === 'whoop') {
+      if (['fitbit', 'google-health', 'whoop', 'oura'].includes(dataSource)) {
         // For Fitbit, use backend API which handles Fitbit sync
         try {
           if (!silent) console.log('🔄 Syncing Fitbit data via backend...');
@@ -646,7 +646,7 @@ export const UserProvider = ({ children }) => {
         if (stepPointResult?.summary?.totalPointsAwarded > 0) {
           console.log(`🎉 Auto-refresh earned ${stepPointResult.summary.totalPointsAwarded} point(s)!`);
         }
-        const dataSourceName = dataSource === 'fitbit' ? 'Fitbit' : dataSource === 'google-health' ? 'Google Health' : dataSource === 'whoop' ? 'WHOOP' : 'Google Fit';
+        const dataSourceName = dataSource === 'fitbit' ? 'Fitbit' : dataSource === 'google-health' ? 'Google Health' : dataSource === 'whoop' ? 'WHOOP' : dataSource === 'oura' ? 'Oura' : 'Google Fit';
         console.log(`📊 Auto-refresh complete: ${dataSourceName} ${syncedData ? 'synced' : 'skipped'}, step points checked`);
       }
       
@@ -660,12 +660,13 @@ export const UserProvider = ({ children }) => {
   // Auto-refresh fitness data if user has none when loaded from localStorage
   useEffect(() => {
     if (user?.sub && autoRefreshUserData && !isInitializing) {
-      const hasNoFitnessData = user.steps === null || user.steps === undefined || user.weight === null || user.weight === undefined;
+      // Steps are null, not undefined, when they were loaded but today has no data yet.
+      const hasNoFitnessData = user.steps === undefined || user.weight === null || user.weight === undefined;
       const dataSource = user?.dataSource || 'google-fit';
       
       // For Fitbit, always try to sync (backend handles token refresh)
       // For Google Fit, check if user has valid permissions
-      const shouldSync = dataSource === 'fitbit' || dataSource === 'google-health' || dataSource === 'whoop' || hasValidGoogleFitPermissions();
+      const shouldSync = ['fitbit', 'google-health', 'whoop', 'oura'].includes(dataSource) || hasValidGoogleFitPermissions();
       
       if (hasNoFitnessData && shouldSync) {
         // Small delay to let everything initialize, then auto-refresh
@@ -789,12 +790,12 @@ export const UserProvider = ({ children }) => {
       if (!existingDates.has(dateKey)) {
         missingDays.push(new Date(d))
       } else {
-        // Check if existing entry has 0 steps
+        // Check if existing entry has 0 steps or no step data
         const existingEntry = existingHistory.find(e => {
           const entryDate = new Date(e.date).toISOString().split('T')[0]
           return entryDate === dateKey
         })
-        if (existingEntry && existingEntry.steps === 0) {
+        if (existingEntry && !existingEntry.steps) {
           missingDays.push(new Date(d))
         } else if (existingEntry && existingEntry.steps > 0 && (existingEntry.weight === null || existingEntry.weight === undefined)) {
           // Day has steps but no weight - need to fetch weight data

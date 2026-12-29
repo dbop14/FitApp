@@ -367,3 +367,59 @@ test('a Finalized Day is protected inside the transaction that finalized it', as
   });
   assert.equal((await FitnessHistory.findOne({ userId, date }).lean()).steps, 5000);
 });
+
+// --- a day without step data is missing, not 0 steps ------------------------------------
+
+const shownToday = async () => (await call('GET', '/api/user/userdata?googleId=u1')).steps;
+const shownHistory = async () => Object.fromEntries((await call('GET', '/api/user/fitness-history/u1')).map((r) => [ymd(new Date(r.date)), r.steps]));
+
+for (const dataSource of ['google-health', 'whoop', 'oura', 'none', 'fitbit', 'google-fit']) {
+  test(`${dataSource}: today shows as missing until steps are reported, and a reported 0 as 0`, async () => {
+    await user({ dataSource, steps: 0 }); // what midnight leaves
+    assert.equal(await shownToday(), null);
+    await seed(0, { steps: 0, weight: 188, weightSource: 'manual' });
+    assert.equal(await shownToday(), null, 'the 0 of a day where only a weight was typed');
+    await FitnessHistory.updateOne({ userId: 'u1' }, { $set: { stepsSource: dataSource === 'none' ? 'whoop' : dataSource } });
+    assert.equal(await shownToday(), 0);
+    await User.updateOne({ googleId: 'u1' }, { $set: { steps: 4000 } });
+    assert.equal(await shownToday(), 4000);
+  });
+}
+
+test('the history shows days without step data as missing', async () => {
+  await user({ dataSource: 'oura' });
+  await seed(-1, { steps: null });
+  await seed(-2, { steps: 0, weight: 188, weightSource: 'manual' });
+  await seed(-3, { steps: 0, stepsSource: 'oura' });
+  await seed(-4, { steps: 5000, stepsSource: 'oura' });
+  const at = (n) => ymd(daysFromToday(n));
+  assert.deepEqual(await shownHistory(), { [at(-1)]: null, [at(-2)]: null, [at(-3)]: 0, [at(-4)]: 5000 });
+});
+
+test('live updates and signing in again agree with it', async () => {
+  const { broadcastUserUpdate } = require('../routes/realtime');
+  await user({ dataSource: 'oura', steps: 0 });
+  const events = await fetch(`${app.base}/api/realtime/events/u1?token=${sign('u1')}`);
+  const reader = events.body.getReader();
+  let text = '';
+  const next = async () => {
+    for (;;) {
+      const found = text.match(/data: (.*)\n\n/);
+      if (found) {
+        text = text.slice(found.index + found[0].length);
+        return JSON.parse(found[1]).data.steps;
+      }
+      text += new TextDecoder().decode((await reader.read()).value);
+    }
+  };
+  try {
+    assert.equal(await next(), null);
+    broadcastUserUpdate('u1', { steps: 0 }); // as at midnight
+    assert.equal(await next(), null);
+    broadcastUserUpdate('u1', { steps: 4000 });
+    assert.equal(await next(), 4000);
+  } finally {
+    await reader.cancel();
+  }
+  assert.equal((await call('GET', '/api/user-data/u1')).steps, null);
+});

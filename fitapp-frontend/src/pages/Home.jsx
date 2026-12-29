@@ -3,11 +3,14 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useContext, useEffect } from 'react'
 import { UserContext } from '../context/UserContext'
 import Icon from '../components/ui/Icon'
+import useOuraEnabled from '../hooks/useOuraEnabled'
+import { publicSources } from '../utils/dataSources'
 import fitappLogo from '../assets/fitapp-logo.svg'
 
 const Home = () => {
   const navigate = useNavigate()
   const { user } = useContext(UserContext)
+  const sources = publicSources(useOuraEnabled())
   
   // Check if we're in a PWA context (standalone mode)
   const isStandalone = window.matchMedia('(display-mode: standalone)').matches || 
@@ -74,11 +77,11 @@ const Home = () => {
                   participate in fitness competitions with friends, and stay motivated through social fitness challenges.
                 </p>
                 <p>
-                  <strong>How FitApp Works:</strong> The application automatically syncs with Google Health or WHOOP to track daily steps and weight measurements, 
+                  <strong>How FitApp Works:</strong> The application automatically syncs with {sources} to track daily steps and weight measurements, 
                   enabling users to compete in challenges and view leaderboards without manual data entry.
                 </p>
                 <p>
-                  <strong>Our Mission:</strong> Our purpose is to make fitness tracking social, engaging, and easy by connecting your Google Health or WHOOP account 
+                  <strong>Our Mission:</strong> Our purpose is to make fitness tracking social, engaging, and easy by connecting your {sources} account 
                   and enabling you to participate in fitness competitions with friends.
                 </p>
               </div>
@@ -121,11 +124,11 @@ const Home = () => {
               <p>
                 <strong>FitApp</strong> is a fitness challenge application designed to help you stay motivated, 
                 track your progress, and compete with friends in fun fitness challenges. Our purpose is to 
-                make fitness tracking social, engaging, and easy by automatically syncing your Google Health or WHOOP data 
+                make fitness tracking social, engaging, and easy by automatically syncing your {sources} data 
                 and enabling you to participate in fitness competitions with friends.
               </p>
               <p>
-                Our application connects with your <strong>Google Health</strong> or <strong>WHOOP</strong> account to automatically 
+                Our application connects with your <strong>{sources}</strong> account to automatically 
                 track your daily step count and weight measurements, making it easy to participate in 
                 fitness challenges without manual data entry. We help you stay accountable and motivated 
                 through friendly competition and progress tracking.
@@ -145,7 +148,7 @@ const Home = () => {
                   Fitness Tracking
                 </h3>
                 <p className="text-ink-muted">
-                  Automatically syncs your step count and weight data from Google Health or WHOOP to track your 
+                  Automatically syncs your step count and weight data from {sources} to track your 
                   daily fitness progress.
                 </p>
               </div>
@@ -192,8 +195,11 @@ const Home = () => {
             </h2>
             <ol className="list-inside list-decimal space-y-3 text-ink-muted marker:font-bold marker:text-brand-ink">
               <li>
-                <strong>Sign in with Google:</strong> Use your Google account to securely authenticate 
-                and connect your Google Health or WHOOP data.
+                <strong>Sign in with Google:</strong> Use your Google account to sign in. This shares 
+                only your name, email address and profile picture.
+              </li>
+              <li>
+                <strong>Connect Your Data:</strong> Choose {sources} in Data Source Settings.
               </li>
               <li>
                 <strong>Join Challenges:</strong> Create or join fitness challenges with friends and 
@@ -201,7 +207,7 @@ const Home = () => {
               </li>
               <li>
                 <strong>Automatic Sync:</strong> FitApp automatically retrieves your daily step count 
-                and weight from Google Health or WHOOP.
+                and weight from {sources}.
               </li>
               <li>
                 <strong>Compete & Track:</strong> View leaderboards, track your progress, and chat 

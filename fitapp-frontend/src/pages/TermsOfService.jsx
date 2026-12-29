@@ -3,11 +3,7 @@ import LegalLayout from '../components/LegalLayout'
 
 const TermsOfService = () => {
   const currentYear = new Date().getFullYear()
-  const lastUpdated = new Date().toLocaleDateString('en-US', { 
-    year: 'numeric', 
-    month: 'long', 
-    day: 'numeric' 
-  })
+  const lastUpdated = 'December 29, 2026' // change it whenever this page changes
 
   return (
     <LegalLayout title="Terms of Service" lastUpdated={lastUpdated}>
@@ -32,7 +28,7 @@ const TermsOfService = () => {
             <li>Participate in fitness challenges with other users</li>
             <li>Compete on leaderboards and earn points based on fitness achievements</li>
             <li>Communicate with other participants through in-app chat features</li>
-            <li>Sync fitness data from Google Health or WHOOP</li>
+            <li>Sync fitness data from Google Health, WHOOP or, while it is switched on in FitApp, Oura</li>
           </ul>
           <p className="mt-4">
             We reserve the right to modify, suspend, or discontinue any aspect of the Service at any time, with or without notice.
@@ -71,25 +67,27 @@ const TermsOfService = () => {
           
           <h3 className="text-lg font-semibold text-ink mt-6 mb-2">4.1 Data Accuracy</h3>
           <p>
-            FitApp relies on data from Google Health, WHOOP and other sources. While we strive to provide accurate information, we cannot guarantee the accuracy, completeness, or reliability of fitness data. You acknowledge that:
+            FitApp relies on data from the data source you connect (Google Health, WHOOP or, while it is switched on in FitApp, Oura), and on weights you type in. While we strive to provide accurate information, we cannot guarantee the accuracy, completeness, or reliability of fitness data. You acknowledge that:
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>Fitness data may be subject to errors or delays</li>
-            <li>Data synchronization depends on third-party services (Google Health or WHOOP)</li>
+            <li>Data synchronization depends on third-party services, including the data source you connect</li>
+            <li>If you use Oura: it counts a day from 4am to 4am, so steps between midnight and 4am count for the day before</li>
             <li>You are responsible for ensuring your fitness tracking devices are properly configured</li>
           </ul>
 
           <h3 className="text-lg font-semibold text-ink mt-6 mb-2">4.2 Data Source Permissions</h3>
           <p>
-            By connecting Google Health or WHOOP in Data Source Settings, you grant FitApp permission to:
+            By connecting a data source in Data Source Settings (Google Health, WHOOP or, while it is switched on in FitApp, Oura), you grant FitApp permission to:
           </p>
           <ul className="list-disc pl-6 space-y-2">
-            <li>Read your activity data (step counts and workouts, including heart-rate zones)</li>
-            <li>Read your body measurements (weight, from Google Health)</li>
+            <li>Read your step counts</li>
+            <li>Read your workouts and heart rate. From Oura, FitApp doesn't use these for points yet</li>
+            <li>Read your weight. From WHOOP and Oura, this is the weight in your profile</li>
             <li>Store and process this data to provide our Service</li>
           </ul>
           <p className="mt-4">
-            You may disconnect a data source at any time in Data Source Settings, or revoke access through your Google account settings or your WHOOP account, which will limit or disable certain features of the Service.
+            You may disconnect a data source at any time in Data Source Settings, or remove FitApp in your account there. Your data then stops syncing. FitApp keeps the data it already has until you delete it. Our Privacy Policy explains how to delete it, and when a challenge has to finish or be left first.
           </p>
         </section>
 
@@ -197,6 +195,9 @@ const TermsOfService = () => {
             <li>Defects will be corrected</li>
             <li>The Service will meet your specific requirements</li>
           </ul>
+          <p className="mt-4">
+            We also disclaim all warranties on behalf of the third-party services FitApp works with, such as Google, WHOOP and Oura. This includes any implied warranties of merchantability, fitness for a particular purpose and non-infringement.
+          </p>
 
           <h3 className="text-lg font-semibold text-ink mt-6 mb-2">9.2 Fitness and Health Disclaimer</h3>
           <p className="bg-yellow-50 p-4 rounded-lg border-l-4 border-yellow-500">
@@ -223,6 +224,9 @@ const TermsOfService = () => {
             <li>Service interruptions or failures</li>
           </ul>
           <p className="mt-4">
+            The third-party services FitApp works with, such as Google, WHOOP and Oura, are likewise not liable to you for any indirect, special, consequential, or punitive damages arising from your use of the Service.
+          </p>
+          <p className="mt-4">
             Our total liability to you for any claims arising from your use of the Service shall not exceed the amount you paid to us (if any) in the 12 months preceding the claim, or $100, whichever is greater.
           </p>
         </section>
@@ -243,7 +247,7 @@ const TermsOfService = () => {
         <section className="mb-8">
           <h2 className="text-xl font-semibold text-ink mt-8 mb-3 sm:text-2xl">11. Third-Party Services</h2>
           <p>
-            FitApp integrates with third-party services, including Google OAuth, Google Health and WHOOP. Your use of these services is subject to their respective terms of service and privacy policies. We are not responsible for:
+            FitApp integrates with third-party services, including Google OAuth, Google Health, WHOOP and, while it is switched on in FitApp, Oura. Your use of these services is subject to their respective terms of service and privacy policies. We are not responsible for:
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>The availability or functionality of third-party services</li>
@@ -255,7 +259,7 @@ const TermsOfService = () => {
         <section className="mb-8">
           <h2 className="text-xl font-semibold text-ink mt-8 mb-3 sm:text-2xl">12. Termination</h2>
           <p>
-            You may terminate your account at any time by contacting us or using account deletion features (if available). We may terminate or suspend your account immediately, without prior notice, if you breach these Terms.
+            You may terminate your account at any time by contacting us. We may terminate or suspend your account immediately, without prior notice, if you breach these Terms.
           </p>
           <p className="mt-4">
             Upon termination:
