@@ -285,7 +285,7 @@ To save to the cloud instead of a folder, set `RESTIC_REPOSITORY` in `.env` to [
 
 ### Check that it works
 
-`docker ps` shows `fitapp-prod-backup` as `unhealthy` as soon as a backup fails, or when none has succeeded for 26 hours. To get a message, create a check at a service such as [healthchecks.io](https://healthchecks.io) and set its address as `BACKUP_PING_URL`. FitApp calls it after every good backup, and the service warns you when a call doesn't come.
+`docker ps` shows `fitapp-prod-backup` as `unhealthy` about a minute after a backup fails, or when none has succeeded for 26 hours. If the very first backup fails, that takes 10 minutes. To get a message, create a check at a service such as [healthchecks.io](https://healthchecks.io) and set its address as `BACKUP_PING_URL`. FitApp calls it after every good backup, and the service warns you when a call doesn't come.
 
 ```bash
 docker exec fitapp-prod-backup backup list   # show the backups
@@ -307,7 +307,7 @@ A restore only writes into an empty FitApp, and stops without changing anything 
 
 ```bash
 docker network create fitapp   # if it doesn't exist yet
-docker compose up -d mongoosedb synapse-postgres
+docker compose up -d --wait mongoosedb synapse-postgres
 docker exec fitapp-prod-db mongo --quiet --eval "rs.initiate({_id:'rs0',members:[{_id:0,host:'mongoosedb:27017'}]})"
 docker compose build restore
 docker compose run --rm restore
