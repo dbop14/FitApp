@@ -251,7 +251,7 @@ If you see "OAuth client was deleted" or CORS errors:
 Optional, and off until you switch it on. The `backup` container then makes an encrypted backup every night at 03:30 with [restic](https://restic.net) and removes old ones. Each backup holds:
 
 - the FitApp database
-- the Synapse (chat) database
+- the Synapse (chat) database, in PostgreSQL or SQLite, whichever `homeserver.yaml` names
 - uploaded photos
 - Synapse's own files, including its signing key and passwords
 
