@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing more from that source, also from older versions of the app that are still open on a phone.
 - "Delete my data" covers Oura too, also while Oura is switched off. It deletes the record of agreement as well, so
   connecting again asks again.
+- The privacy policy and terms cover Oura, what other Participants see of someone's weight, and how to delete one
+  source's data. The sign-in and home pages name Oura only while it is on: `GET /api/auth/oura/enabled` tells them,
+  without a sign-in.
 
 ### Security
 - Access and refresh tokens of every Data Source and Legacy Source are encrypted in the database. The
@@ -42,6 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Challenge photos must really be JPG, PNG, GIF or WebP images; the file's name and label are ignored.
 
 ### Fixed
+- The privacy policy and terms give the date they last changed, not today's date. The older copy at
+  `/privacy-policy.html` is gone, and that address leads to the current policy.
 - An installed app updates itself when it is opened or returned to, without being deleted and reinstalled
 - The app checks for new chat messages every 10 seconds again, not over 100 times a second.
 - Challenge photos upload on a new server, and a failed photo no longer deletes the new challenge.

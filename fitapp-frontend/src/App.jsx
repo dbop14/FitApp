@@ -111,6 +111,8 @@ const App = () => {
 
             {/* Public Privacy Policy page */}
             <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+            {/* Its address before, which others may still link to. Production's server redirects it too. */}
+            <Route path="/privacy-policy.html" element={<Navigate to="/privacy-policy" replace />} />
 
             {/* Public Terms of Service page */}
             <Route path="/terms-of-service" element={<TermsOfService />} />
