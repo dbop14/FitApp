@@ -11,7 +11,7 @@ docker exec -it fitapp-prod-synapse register_new_matrix_user -c /data/homeserver
 
 When prompted, enter:
 - **Username**: `fitness_motivator`
-- **Password**: `fitapp_bot_password` (or whatever is in your .env BOT_PASSWORD)
+- **Password**: the `BOT_PASSWORD` from your settings. Never write the password itself in this repo
 - **Make admin**: `no`
 
 ## Verify Bot User Was Created

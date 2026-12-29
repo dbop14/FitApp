@@ -49,6 +49,7 @@ services:
       - MATRIX_SERVER_NAME=fitapp.local
       - BOT_USERNAME=fitness_motivator
       - BOT_PASSWORD=${BOT_PASSWORD}
+      - BOT_SECRET=${BOT_SECRET:-}
       - BACKEND_API_URL=http://backend:3000
     volumes:
       - ../fitapp-bot:/app
@@ -99,6 +100,7 @@ services:
       - MATRIX_SERVER_NAME=fitapp.local
       - BOT_USERNAME=${BOT_USERNAME:-fitness_motivator}
       - BOT_PASSWORD=${BOT_PASSWORD}
+      - BOT_SECRET=${BOT_SECRET:-}
       - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY}
       - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY}
     volumes:
