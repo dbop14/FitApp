@@ -16,6 +16,7 @@ const { stillConnected, recordError } = require('./connection');
 const googleHealth = require('./googleHealth');
 const whoop = require('./whoop');
 const oura = require('./oura');
+const { OuraError } = require('../../utils/ouraAuth');
 
 const APP_TIMEZONE = () => process.env.APP_TIMEZONE || 'America/New_York';
 
@@ -108,19 +109,22 @@ async function latestStoredWeight(userId, { session = null } = {}) {
   return row ? { weight: row.weight, date: row.date, source: dayOrigins(row).weightSource } : null;
 }
 
-// Undated readings (WHOOP's profile weight) count only when the source's value
-// changed since it last reported (user.profileWeightLbs). Otherwise every sync
-// would log the same weight again, and a manual correction on a weigh-in day
-// would be undone by the next day's sync. With no previous report, compare with
-// the latest stored weigh-in.
+// Where the User keeps the last weight each source with an undated profile weight reported.
+const PROFILE_WEIGHT_FIELD = { whoop: 'profileWeightLbs', oura: 'ouraProfileWeightLbs' };
+
+// Undated readings (a profile weight) count only when the source's value changed
+// since it last reported. Otherwise every sync would log the same weight again,
+// and a manual correction on a weigh-in day would be undone by the next day's
+// sync. With no previous report, compare with the latest stored weigh-in.
 const SAME_WEIGHT_LBS = 0.1;
-async function keepChangedWeights(user, weights) {
+async function keepChangedWeights(user, weights, source, { session = null } = {}) {
   const dated = weights.filter((w) => !w.undated);
   const undated = weights.filter((w) => w.undated);
   if (!undated.length) return dated;
-  let last = user.profileWeightLbs > 0 ? user.profileWeightLbs : null;
+  const reported = user[PROFILE_WEIGHT_FIELD[source]];
+  let last = reported > 0 ? reported : null;
   if (last === null) {
-    const stored = await latestStoredWeight(user.googleId);
+    const stored = await latestStoredWeight(user.googleId, { session });
     last = dated.length ? dated[dated.length - 1].weightLbs : stored?.weight ?? null;
   }
   const kept = [...dated];
@@ -174,25 +178,42 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
   if (!adapter) return null;
   const endYmd = todayYmd(now);
   const startYmd = fromDayNumber(dayNumber(endYmd) - (days - 1));
+  // A failed weight read doesn't stop the rest. WHOOP's adapter catches its own; Oura's error
+  // may also say why it refuses, which the User has to see.
+  let weightError = null;
+  const weightRead = adapter.getWeights(user, startYmd, endYmd).catch((err) => {
+    if (!(err instanceof OuraError)) throw err;
+    console.warn(`${err.message}: synced without a weight`);
+    weightError = err;
+    return [];
+  });
   const [steps, rawWeights, workouts] = await Promise.all([
     adapter.getDailySteps(user, startYmd, endYmd),
-    adapter.getWeights(user, startYmd, endYmd),
+    weightRead,
     adapter.getWorkouts(user, startYmd, endYmd),
   ]).catch(async (err) => {
-    if (err.lastError) await recordError(user, adapter.name, err.lastError); // only Oura's errors have one
+    await weightRead.catch(() => {});
+    const lastError = err.lastError || weightError?.lastError; // only Oura's errors have one
+    if (lastError) await recordError(user, adapter.name, lastError);
     throw err;
   });
-  const weights = await keepChangedWeights(user, rawWeights);
   const profileReading = rawWeights.filter((w) => w.undated).at(-1);
-  const rows = buildDailyRows({ steps, weights, workouts });
-  const today = rows.find((r) => r.date === endYmd) || { date: endYmd };
+  let rows;
+  let today;
   const connected = { googleId: user.googleId, ...stillConnected(user, adapter.name) };
+  const disconnected = () => Object.assign(new Error(`${adapter.name} was disconnected during the sync`), { code: 'disconnected' });
   let latestWeight;
   let summary;
   // One transaction, because the User may delete this source's data while it syncs
   // (deleteSourceData.js). Both write to the User, so one of them has to wait, and a sync
   // that comes second finds its connection gone and stores nothing.
   await mongoose.connection.transaction(async (session) => {
+    // Read again: another sync may have noticed a changed weight since `user` was loaded.
+    const stored = await User.findOne(connected).session(session);
+    if (!stored) throw disconnected();
+    const weights = await keepChangedWeights(stored, rawWeights, adapter.name, { session });
+    rows = buildDailyRows({ steps, weights, workouts });
+    today = rows.find((r) => r.date === endYmd) || { date: endYmd };
     await writeRows(user.googleId, rows, adapter.name, { session });
     // Current weight = newest stored Weight Reading of any source (a manual entry on a
     // day beats the synced value), so it never goes stale or blank.
@@ -200,12 +221,14 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
     // Keep the User summary fields current for existing screens.
     summary = { steps: today.steps ?? user.steps ?? 0, lastSync: now };
     if (latestWeight) summary.weight = latestWeight;
-    if (profileReading) summary.profileWeightLbs = profileReading.weightLbs;
+    if (profileReading) summary[PROFILE_WEIGHT_FIELD[adapter.name]] = profileReading.weightLbs;
     // Not user.save(): its hook writes outside the transaction and would wait for it forever.
     const update = { $set: summary };
-    if (adapter.name === 'oura') update.$unset = { ouraLastError: '' }; // it answered, so whatever was wrong is over
+    if (weightError?.lastError) summary.ouraLastError = weightError.lastError;
+    // It answered everything, so whatever was wrong is over.
+    else if (adapter.name === 'oura' && !weightError) update.$unset = { ouraLastError: '' };
     const { matchedCount } = await User.updateOne(connected, update, { session });
-    if (!matchedCount) throw Object.assign(new Error(`${adapter.name} was disconnected during the sync`), { code: 'disconnected' });
+    if (!matchedCount) throw disconnected();
   });
   user.set(summary);
   return { source: adapter.name, rows, today, latestWeight };

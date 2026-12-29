@@ -25,7 +25,7 @@ router.param('googleId', (req, res, next, googleId) => (
 ));
 
 // The bot may sync anyone but needs nobody's weight, so its replies carry none (docs/adr/0004).
-const WEIGHT_FIELDS = ['weight', 'profileWeightLbs'];
+const WEIGHT_FIELDS = ['weight', 'profileWeightLbs', 'ouraProfileWeightLbs'];
 router.use((req, res, next) => {
   if (!req.user.isBot) return next();
   const send = res.json.bind(res);

@@ -43,7 +43,7 @@ const ReconnectBanner = () => {
       : `Google Fit shuts down at the end of 2026. Switch to ${choices} to keep your steps syncing.`,
     none: `Connect ${choices} to start syncing your steps and workouts.`,
     whoop: 'Your WHOOP connection stopped working. Reconnect to keep your steps syncing.',
-    oura: 'Your Oura connection stopped working. Reconnect to keep your steps syncing.',
+    oura: 'Your Oura connection stopped working. Reconnect to keep your steps and weight syncing.',
   }
   const message = status.ouraMembershipLapsed ? OURA_MEMBERSHIP_NOTE : MESSAGES[status.dataSource] || 'Your Google Health connection stopped working. Reconnect to keep your steps syncing.'
   const buttonLabel = status.ouraMembershipLapsed ? 'See details' : status.dataSource === 'none' ? 'Connect' : status.dataSource === 'google-fit' ? 'Switch' : 'Reconnect'
