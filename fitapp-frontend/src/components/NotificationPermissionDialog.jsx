@@ -110,7 +110,7 @@ const NotificationPermissionDialog = () => {
         {[
           { icon: 'target', text: 'Participants earn step points' },
           { icon: 'steps', text: 'Daily step progress updates are posted' },
-          { icon: 'trending-down', text: 'Weight loss achievements are celebrated' },
+          { icon: 'trending-down', text: 'Weight goal progress is celebrated' },
           { icon: 'users', text: 'New participants join your challenges' },
         ].map((i) => (
           <li key={i.text} className="flex items-center gap-3">

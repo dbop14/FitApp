@@ -906,9 +906,11 @@ const Chat = () => {
                       : <Icon name="check" className="h-5 w-5" strokeWidth={2.5} />;
                   } else if (msg.messageType === 'weightLossCard') {
                     // Some older cards have no percentage, and some have it as text
-                    const lost = Number(msg.cardData?.weightLossPercentage);
-                    detail = lost > 0 ? `Lost ${lost.toFixed(1)}%` : '';
-                    badge = <Icon name="trending-down" className="h-5 w-5" />;
+                    const percentage = Number(msg.cardData?.weightLossPercentage);
+                    const gained = msg.cardData?.weightGoal === 'gain';
+                    eyebrow = gained ? 'Weight gain achievement' : style.label;
+                    detail = percentage > 0 ? `${gained ? 'Gained' : 'Lost'} ${percentage.toFixed(1)}%` : '';
+                    badge = <Icon name={gained ? 'trending-up' : 'trending-down'} className="h-5 w-5" />;
                   } else if (msg.messageType === 'welcomeCard') {
                     title = msg.cardData?.userName || 'New participant';
                     detail = msg.cardData?.challengeName || 'Challenge';

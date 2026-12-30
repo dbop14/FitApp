@@ -71,6 +71,7 @@ async function buildClosedLeaderboard(challenge) {
         today: null,
         weeks: [],
         lockedSource: p.lockedSource || null,
+        weightGoal: p.weightGoal || 'lose',
       }),
     };
   }));
@@ -252,12 +253,13 @@ async function buildV2Leaderboard(challenge) {
       today,
       weeks: r.weeks.map((w) => ({ index: w.index, startDate: w.startDate, activeDays: w.activeDays, points: w.points })),
       weightLossPoints: r.categories.weightLoss,
-      weightLossPercentage: weightLossPercentage(r.weight.startingWeight, r.weight.latestWeight),
+      weightLossPercentage: weightLossPercentage(r.weight.startingWeight, r.weight.latestWeight, p.weightGoal),
       stepGoalPoints: p.stepGoalPoints || 0,
       stepGoalDaysAchieved: r.days.filter((d) => d.goalBonusPoints > 0).length,
       startingWeight: p.startingWeight,
       lastWeight: r.weight.latestWeight ?? p.lastWeight ?? p.startingWeight,
       lockedSource: p.lockedSource || null,
+      weightGoal: p.weightGoal || 'lose',
       stepGoal: challenge.stepGoal || 0,
       stepGoalAchieved: Boolean(today && today.goalBonusPoints > 0),
       currentSteps: user?.steps || 0,

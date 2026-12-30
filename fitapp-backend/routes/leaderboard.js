@@ -8,6 +8,7 @@ const User = require('../models/User');
 const ChatMessage = require('../models/ChatMessage');
 const { officialAt, isOver, scoresAreClosed } = require('../services/scoring/officialResult');
 const { leaderboardFor } = require('../services/scoring/leaderboard');
+const { isWeightGoal } = require('../services/challengeRules');
 const requireSelf = require('../middleware/requireSelf');
 const { requireUser, isChallengeAdmin, requireParticipantOrBot } = require('../middleware/challengeAccess');
 const { limitCodeGuesses } = require('../middleware/codeGuessLimit');
@@ -52,11 +53,11 @@ router.get('/:challengeId/standings', requireParticipantOrBot, async (req, res) 
   }
 });
 
-// POST to join a challenge as the signed-in user: { challengeCode, startingWeight? }
+// POST to join a challenge as the signed-in user: { challengeCode, startingWeight?, weightGoal? }
 router.post('/:challengeId/participants', requireUser, limitCodeGuesses, async (req, res) => {
   const { challengeId } = req.params;
   const userId = req.user.googleId;
-  const { challengeCode, startingWeight } = req.body;
+  const { challengeCode, startingWeight, weightGoal } = req.body;
 
   try {
     const challenge = mongoose.isValidObjectId(challengeId) ? await Challenge.findById(challengeId) : null;
@@ -83,6 +84,10 @@ router.post('/:challengeId/participants', requireUser, limitCodeGuesses, async (
       return res.status(409).json({ error: 'This challenge is over, so nobody can join it any more.' });
     }
 
+    if (!isWeightGoal(weightGoal)) {
+      return res.status(400).json({ error: 'Choose to lose or gain weight' });
+    }
+
     // startingWeight stays null until it is confirmed at the first weigh-in
     const validStartingWeight = null;
     
@@ -105,7 +110,8 @@ router.post('/:challengeId/participants', requireUser, limitCodeGuesses, async (
       weightLossPoints: 0,
       stepGoalDaysAchieved: 0,
       lastStepDate: null,
-      lastStepCount: 0
+      lastStepCount: 0,
+      weightGoal: challenge.scoringMode === 'v2' && weightGoal ? weightGoal : undefined, // Classic only scores weight loss
     });
 
     await newParticipant.save();
@@ -131,6 +137,7 @@ router.post('/:challengeId/participants', requireUser, limitCodeGuesses, async (
         email: user.email,
         picture: user.picture, // Include picture in response
         startingWeight,
+        weightGoal: newParticipant.weightGoal, // the earlier one, for someone rejoining
         points: 0
       },
       challenge // now a Participant, so the app can open it

@@ -45,7 +45,7 @@ const details = async (c, userId, who = 'ann') => (await get(who, `/api/challeng
 const of = (rows, userId) => rows.find((r) => r.userId === userId);
 
 // Every weight field at any depth. Points and percentages are fine.
-const ALLOWED = ['weightLoss', 'weightLossPoints', 'weightLossPercentage'];
+const ALLOWED = ['weightLoss', 'weightLossPoints', 'weightLossPercentage', 'weightGoal'];
 function weightFields(value, path = '') {
   if (!value || typeof value !== 'object') return [];
   return Object.entries(value).flatMap(([k, v]) => [

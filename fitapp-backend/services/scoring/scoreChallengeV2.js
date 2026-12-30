@@ -10,7 +10,8 @@
 // weighIns: [{ date: 'YYYY-MM-DD', weight: number }] readings from weigh-in
 //           days only (manual or synced); the latest one is used.
 // config:   the constants from config/scoringV2.js plus the challenge's
-//           { stepGoal, startDate, endDate, startingWeight, asOf }.
+//           { stepGoal, startDate, endDate, startingWeight, weightGoal, asOf }.
+//           weightGoal is 'lose' (the default) or 'gain'.
 //           asOf is an ISO timestamp, or a 'YYYY-MM-DD' meaning the end of that day.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -59,11 +60,18 @@ function normalizeStepGoal(stepGoal, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-// The Weight-loss Points for a percentage lost, `days` days into the Challenge. Only so
-// much of it counts per week.
-function weightLossPoints(pctLost, days, config) {
+// The percentage of Starting Weight moved toward the Weight Goal. Never below 0.
+function weightProgress(startingWeight, weight, weightGoal) {
+  const lost = ((startingWeight - weight) / startingWeight) * 100;
+  return Math.max(0, weightGoal === 'gain' ? -lost : lost);
+}
+
+// The Weight Points for that percentage, `days` days into the Challenge. Only so much of
+// it counts per week.
+function weightPoints(pct, days, config, weightGoal) {
   const weeksElapsed = Math.ceil(days / 7);
-  const countedPct = Math.min(pctLost, config.WEIGHT_MAX_PCT_PER_WEEK * weeksElapsed);
+  const maxPerWeek = weightGoal === 'gain' ? config.WEIGHT_GAIN_MAX_PCT_PER_WEEK : config.WEIGHT_MAX_PCT_PER_WEEK;
+  const countedPct = Math.min(pct, maxPerWeek * weeksElapsed);
   return { points: Math.round(config.WEIGHT_POINTS_PER_PCT * countedPct + 1e-9), countedPct, weeksElapsed };
 }
 
@@ -150,18 +158,19 @@ function scoreChallengeV2(days, weighIns, config) {
     totals.weekly += week.points;
   }
 
-  // Weight loss from the latest weigh-in reading on or before asOf.
-  let weight = { startingWeight: c.startingWeight || null, latestWeight: null, latestDate: null, actualPctLost: 0, countedPct: 0 };
+  // Weight Points from the latest weigh-in reading on or before asOf. The category is
+  // called weightLoss for both Weight Goals, like the stored fields.
+  let weight = { startingWeight: c.startingWeight || null, latestWeight: null, latestDate: null, actualPct: 0, countedPct: 0 };
   const readings = (weighIns || [])
     .filter((w) => w && w.date && Number(w.weight) > 0 && dayNumber(w.date) >= startN && dayNumber(w.date) <= lastScoredN)
     .sort((a, b) => dayNumber(a.date) - dayNumber(b.date));
   if (c.startingWeight > 0 && readings.length > 0) {
     const latest = readings[readings.length - 1];
-    const actualPctLost = Math.max(0, ((c.startingWeight - Number(latest.weight)) / c.startingWeight) * 100);
+    const actualPct = weightProgress(c.startingWeight, Number(latest.weight), c.weightGoal);
     const daysElapsed = Math.max(0, lastScoredN - startN + 1);
-    const { points, countedPct, weeksElapsed } = weightLossPoints(actualPctLost, daysElapsed, c);
+    const { points, countedPct, weeksElapsed } = weightPoints(actualPct, daysElapsed, c, c.weightGoal);
     totals.weightLoss = points;
-    weight = { startingWeight: c.startingWeight, latestWeight: Number(latest.weight), latestDate: latest.date, actualPctLost: round2(actualPctLost), countedPct: round2(countedPct), weeksElapsed };
+    weight = { startingWeight: c.startingWeight, latestWeight: Number(latest.weight), latestDate: latest.date, actualPct: round2(actualPct), countedPct: round2(countedPct), weeksElapsed };
   }
 
   const categories = {
@@ -185,4 +194,4 @@ function effortPointsForWorkout({ start, end, moderateMinutes = 0, vigorousMinut
   return moderateMinutes * config.MODERATE_EFFORT_PER_MIN + vigorousMinutes * config.VIGOROUS_EFFORT_PER_MIN;
 }
 
-module.exports = { scoreChallengeV2, weightLossPoints, effortPointsForWorkout, dayNumber, fromDayNumber };
+module.exports = { scoreChallengeV2, weightProgress, weightPoints, effortPointsForWorkout, dayNumber, fromDayNumber };

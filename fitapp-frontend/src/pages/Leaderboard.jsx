@@ -14,6 +14,8 @@ import EmptyState from '../components/ui/EmptyState'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import { API_BASE_URL } from '../utils/constants'
 import { getApiUrl, fetchWithAuth, authHeaders } from '../utils/apiService'
+import WeightGoalPicker from '../components/ui/WeightGoalPicker'
+import { keptGoalNote } from '../utils/weightGoal'
 import { weighInDayNote } from '../utils/weighIn'
 
 /**
@@ -41,6 +43,7 @@ const Leaderboard = () => {
   const [showStartingWeightModal, setShowStartingWeightModal] = useState(false)
   const [challengeCode, setChallengeCode] = useState('')
   const [startingWeight, setStartingWeight] = useState('')
+  const [weightGoal, setWeightGoal] = useState('lose')
   const [validatedChallenge, setValidatedChallenge] = useState(null)
   const [checkingChallenges, setCheckingChallenges] = useState(false)
 
@@ -225,6 +228,7 @@ const Leaderboard = () => {
       console.log('✅ Found challenge:', challenge)
       
       // Store the validated challenge and show starting weight modal
+      setWeightGoal('lose')
       setValidatedChallenge(challenge)
       setShowJoinCodeModal(false)
       setShowStartingWeightModal(true)
@@ -263,7 +267,8 @@ const Leaderboard = () => {
         },
         body: JSON.stringify({
           challengeCode: challengeCode.trim(),
-          startingWeight: weight
+          startingWeight: weight,
+          weightGoal: validatedChallenge.scoringMode === 'v2' ? weightGoal : undefined
         })
       })
 
@@ -271,7 +276,7 @@ const Leaderboard = () => {
         console.log('✅ Successfully joined challenge')
         
         // Save challenge to context (the join screen only had its name and dates)
-        const { challenge: joinedChallenge } = await participantResponse.json()
+        const { challenge: joinedChallenge, participant } = await participantResponse.json()
         saveChallenge(joinedChallenge)
         
         // Small delay to ensure backend has processed the participant record
@@ -283,7 +288,7 @@ const Leaderboard = () => {
           console.log('✅ Invalidated challenges cache')
         }
         
-        alert('Successfully joined the challenge!')
+        alert(`Successfully joined the challenge!${keptGoalNote(validatedChallenge, weightGoal, participant)}`)
         setChallengeCode('')
         setStartingWeight('')
         setShowStartingWeightModal(false)
@@ -569,6 +574,11 @@ const Leaderboard = () => {
           }}
         />
         <p className="mt-2 text-sm text-ink-muted">Enter your current weight in pounds.</p>
+        {validatedChallenge?.scoringMode === 'v2' && (
+          <div className="mt-4">
+            <WeightGoalPicker value={weightGoal} onChange={setWeightGoal} />
+          </div>
+        )}
       </Modal>
     </>
   )

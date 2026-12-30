@@ -16,7 +16,7 @@ const sdk = require('matrix-js-sdk');
 const { isV2, toYmd } = require('../services/scoring/recountV2');
 const { challengeDay } = require('../services/scoring/officialResult');
 const { applyStartingWeight, whyNotCounted } = require('../services/scoring/startingWeight');
-const { checkEdit, fixedFields } = require('../services/challengeRules');
+const { checkEdit, fixedFields, isWeightGoal } = require('../services/challengeRules');
 const deleteChallenge = require('../services/deleteChallenge');
 const { sourceToLock } = require('../services/health/sourceLock');
 const { savePhoto } = require('../middleware/upload');
@@ -98,7 +98,12 @@ router.post('/', async (req, res) => {
       startingWeight,
       photo, // Add challenge photo URL
       scoringMode,
+      weightGoal, // the creator's own
     } = req.body;
+
+    if (!isWeightGoal(weightGoal)) {
+      return res.status(400).json({ error: 'Choose to lose or gain weight' });
+    }
 
     // Validate that end date/time is not before start date/time
     if (startDate && endDate) {
@@ -147,7 +152,8 @@ router.post('/', async (req, res) => {
         lastWeight: parseFloat(startingWeight) || user.weight || null, // for display until then
         points: 0,
         lastStepDate: null,
-        lastStepCount: 0
+        lastStepCount: 0,
+        weightGoal: challenge.scoringMode === 'v2' && weightGoal ? weightGoal : undefined
       });
     } catch (participantError) {
       // Without a participant record nobody could open the challenge.
