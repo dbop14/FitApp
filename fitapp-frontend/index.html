@@ -19,6 +19,71 @@
         } catch (e) {}
       })();
     </script>
+    <script>
+      // If the app's code can't load (usually the server is restarting for an update), the
+      // page stays white, and an installed app has no reload button. src/utils/appUpdate.js
+      // can't help because it is part of that code, so this must stay inline.
+      (function () {
+        var TRIES = 'fitapp_load_tries';
+        var message = null;
+        var recovering = false;
+
+        function tries(value) {
+          try {
+            if (value === undefined) return Number(sessionStorage.getItem(TRIES)) || 0;
+            sessionStorage.setItem(TRIES, value);
+          } catch (e) {}
+          return 0;
+        }
+
+        // React replaces whatever is in #root when it renders
+        function appStarted() {
+          var root = document.getElementById('root');
+          return !!root && root.childNodes.length > 0 && !root.contains(message);
+        }
+
+        function showMessage() {
+          if (message) return;
+          message = document.createElement('div');
+          message.style.cssText = 'padding:40vh 24px 0;text-align:center;font-family:system-ui,sans-serif;color:#64748b';
+          message.innerHTML = '<p>FitApp is taking a while to load. It will keep trying.</p>' +
+            '<button type="button" style="margin-top:16px;padding:12px 24px;border:0;border-radius:12px;background:#1D4ED8;color:#fff;font-size:16px">Try again</button>';
+          message.querySelector('button').onclick = function () { window.location.reload(); };
+          document.getElementById('root').appendChild(message);
+        }
+
+        // Reload once the server answers, waiting longer each time: 2 seconds, up to a minute
+        function recover() {
+          var wait = Math.min(2000 * Math.pow(2, tries()), 60000);
+          setTimeout(function () {
+            fetch('/version.json?t=' + Date.now(), { cache: 'no-store' })
+              .then(function (res) { if (!res.ok) throw new Error('Server not ready'); return res.json(); })
+              .then(function () {
+                tries(tries() + 1);
+                if (!('caches' in window)) return;
+                return caches.keys()
+                  .then(function (keys) { return Promise.all(keys.map(function (key) { return caches.delete(key); })); })
+                  .catch(function () {});
+              })
+              .then(function () { window.location.reload(); })
+              .catch(recover);
+          }, wait);
+        }
+
+        function check() {
+          if (appStarted()) return tries(0);
+          showMessage();
+          // Still downloading: a reload would only start a slow connection over
+          if (document.readyState !== 'complete' || recovering) return;
+          recovering = true;
+          recover();
+        }
+
+        // 'load' comes after the app's code has run or failed
+        window.addEventListener('load', function () { setTimeout(check, 2000); });
+        setTimeout(check, 20000);
+      })();
+    </script>
     
     <!-- iOS PWA meta tags - REQUIRED for push notifications -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
