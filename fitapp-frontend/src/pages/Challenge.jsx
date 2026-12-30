@@ -10,6 +10,7 @@ import StackedAvatars from '../components/ui/StackedAvatars'
 import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
+import RankingRow from '../components/ui/RankingRow'
 import EmptyState from '../components/ui/EmptyState'
 import { fetchWithAuth, getApiUrl, authHeaders } from '../utils/apiService'
 import { useChallenges } from '../hooks/useChallenges'
@@ -966,13 +967,13 @@ const Challenge = () => {
                 <h4 className="section-title mb-2">{rankingsTitle(selectedCompletedChallenge)}</h4>
                 <ol className="overflow-hidden rounded-xl border border-line list-divided">
                   {completedChallengeRankings.map((participant, index) => (
-                    <li key={participant.userId} className="flex items-center justify-between gap-3 px-3 py-2.5">
-                      <span className="flex items-center gap-3">
+                    <RankingRow key={participant.userId} challengeId={selectedCompletedChallenge._id} participant={participant} className="gap-3 px-3 py-2.5">
+                      <span className="flex flex-1 items-center gap-3">
                         <span className="w-6 text-center font-bold tabular-nums text-brand-ink">{participant.rank || index + 1}</span>
                         <span className="font-medium text-ink">{(participant.name || 'Unknown User').split(' ')[0]}</span>
                       </span>
                       <span className="font-semibold tabular-nums text-ink-muted">{participant.totalPoints || 0} pts</span>
-                    </li>
+                    </RankingRow>
                   ))}
                 </ol>
               </div>

@@ -8,9 +8,10 @@ const User = require('../models/User');
 const ChatMessage = require('../models/ChatMessage');
 const { officialAt, isOver, scoresAreClosed } = require('../services/scoring/officialResult');
 const { leaderboardFor } = require('../services/scoring/leaderboard');
+const { pointsHistoryFor } = require('../services/scoring/pointsHistory');
 const { isWeightGoal } = require('../services/challengeRules');
 const requireSelf = require('../middleware/requireSelf');
-const { requireUser, isChallengeAdmin, requireParticipantOrBot } = require('../middleware/challengeAccess');
+const { requireUser, isChallengeAdmin, requireParticipant, requireParticipantOrBot } = require('../middleware/challengeAccess');
 const { limitCodeGuesses } = require('../middleware/codeGuessLimit');
 
 // GET leaderboard for a challenge (the bot reads it for Points v2 announcements)
@@ -50,6 +51,18 @@ router.get('/:challengeId/standings', requireParticipantOrBot, async (req, res) 
   } catch (err) {
     console.error('Standings error:', err);
     res.status(500).json({ error: 'Failed to fetch standings' });
+  }
+});
+
+// GET a Participant's Points History in a Points v2 Challenge, for anyone in that Challenge
+router.get('/:challengeId/participants/:userId/points-history', requireParticipant, async (req, res) => {
+  try {
+    const history = await pointsHistoryFor(req.user, req.challenge, req.params.userId);
+    if (!history) return res.status(404).json({ error: 'No points history for this participant' });
+    res.json(history);
+  } catch (err) {
+    console.error('Points history error:', err);
+    res.status(500).json({ error: 'Failed to fetch points history' });
   }
 });
 

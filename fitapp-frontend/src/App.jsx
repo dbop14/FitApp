@@ -19,6 +19,7 @@ import Notifications from './pages/Notifications'
 import PrivacyPolicy from './pages/PrivacyPolicy'
 import TermsOfService from './pages/TermsOfService'
 import Home from './pages/Home'
+import PointsHistory from './pages/PointsHistory'
 import StepsHistory from './pages/StepsHistory'
 import WeightHistory from './pages/WeightHistory'
 import ProtectedRoute from './components/ProtectedRoute'
@@ -203,6 +204,15 @@ const App = () => {
               element={
                 <ProtectedRoute>
                   <MainLayout><WeightHistory /></MainLayout>
+                </ProtectedRoute>
+              }
+            />
+            
+            <Route
+              path="/points-history/:challengeId/:userId"
+              element={
+                <ProtectedRoute>
+                  <MainLayout><PointsHistory /></MainLayout>
                 </ProtectedRoute>
               }
             />

@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useChallenge } from '../context/ChallengeContext'
 import { UserContext } from '../context/UserContext'
@@ -9,11 +10,13 @@ import { DEFAULT_AVATAR, API_BASE_URL } from '../utils/constants'
 import Icon from './ui/Icon'
 import { useLeaderboard } from '../hooks/useLeaderboard'
 import { authHeaders } from '../utils/apiService'
+import { pointsHistoryPath } from '../utils/pointTypes'
 
 const ChallengeDashboard = () => {
   const { challenge, clearChallenge } = useChallenge()
   const { user } = useContext(UserContext)
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [error, setError] = useState(null)
   const [showInfoModal, setShowInfoModal] = useState(false)
   
@@ -117,11 +120,9 @@ const ChallengeDashboard = () => {
     }
   }
 
-  // Handle card tap - integrated with Leaderboard.jsx interaction patterns
+  // Points v2 rows open that Participant's Points History
   const handleCardTap = (participant) => {
-    console.log('👆 Card tapped:', participant)
-    // Future enhancement: Show detailed participant view
-    // This matches the pattern from Leaderboard.jsx for participant interactions
+    if (participant.scoringMode === 'v2') navigate(pointsHistoryPath(challenge._id, participant.id))
   }
 
   // Manual retry function
