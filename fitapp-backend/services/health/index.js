@@ -71,7 +71,8 @@ function ouraMembershipLapsed(user) {
   return getHealthSource(user)?.name === 'oura' && user.ouraLastError === 'membership';
 }
 
-// Combine adapter output into one row per day.
+// Combine adapter output into one row per day. `workouts: null` means they couldn't be read,
+// so the rows leave activity out and writeRows keeps what the day has.
 function buildDailyRows({ steps, weights, workouts }) {
   const rows = new Map();
   const row = (date) => {
@@ -93,6 +94,7 @@ function buildDailyRows({ steps, weights, workouts }) {
   const queriedDays = new Set((steps || []).map((s) => s.date));
   for (const date of queriedDays) {
     const r = row(date);
+    if (workouts === null) continue;
     r.effortPoints = r.effortPoints || 0;
     r.moderateMinutes = r.moderateMinutes || 0;
     r.vigorousMinutes = r.vigorousMinutes || 0;
@@ -186,22 +188,25 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
   if (!adapter) return null;
   const endYmd = todayYmd(now);
   const startYmd = fromDayNumber(dayNumber(endYmd) - (days - 1));
-  // A weight the source refuses (`fromSource`) doesn't stop the rest. Its error may also say
-  // why (`lastError`), which the User has to see.
-  let weightError = null;
-  const weightRead = adapter.getWeights(user, startYmd, endYmd).catch((err) => {
+  // A weight or workouts the source doesn't give (`fromSource`) don't stop the rest. The error
+  // may also say why (`lastError`), which the User has to see.
+  const refusals = [];
+  const orWithout = (read, what, fallback) => read.catch((err) => {
     if (!err.fromSource) throw err;
-    console.warn(`${err.message}: synced without a weight`);
-    weightError = err;
-    return [];
+    console.warn(`${err.message}: synced without ${what}`);
+    refusals.push(err);
+    return fallback;
   });
+  const refusedWhy = () => refusals.find((err) => err.lastError)?.lastError;
+  const weightRead = orWithout(adapter.getWeights(user, startYmd, endYmd), 'a weight', []);
+  const workoutRead = orWithout(adapter.getWorkouts(user, startYmd, endYmd), 'workouts', null);
   const [steps, rawWeights, workouts] = await Promise.all([
     adapter.getDailySteps(user, startYmd, endYmd),
     weightRead,
-    adapter.getWorkouts(user, startYmd, endYmd),
+    workoutRead,
   ]).catch(async (err) => {
-    await weightRead.catch(() => {});
-    const lastError = err.lastError || weightError?.lastError;
+    await Promise.allSettled([weightRead, workoutRead]);
+    const lastError = err.lastError || refusedWhy();
     if (lastError) await recordError(user, adapter.name, lastError);
     throw err;
   });
@@ -232,9 +237,9 @@ async function syncHealthHistory(user, { days = SYNC_DAYS, now = new Date() } = 
     if (profileReading) summary[PROFILE_WEIGHT_FIELD[adapter.name]] = profileReading.weightLbs;
     // Not user.save(): its hook writes outside the transaction and would wait for it forever.
     const update = { $set: summary };
-    if (weightError?.lastError) summary[lastErrorField(adapter.name)] = weightError.lastError;
+    if (refusedWhy()) summary[lastErrorField(adapter.name)] = refusedWhy();
     // It answered everything, so whatever was wrong is over.
-    else if (!weightError) update.$unset = { [lastErrorField(adapter.name)]: '' };
+    else if (!refusals.length) update.$unset = { [lastErrorField(adapter.name)]: '' };
     const { matchedCount } = await User.updateOne(connected, update, { session });
     if (!matchedCount) throw disconnected();
   });

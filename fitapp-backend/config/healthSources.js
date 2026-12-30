@@ -57,7 +57,8 @@ const WHOOP_SCOPES = [...WHOOP_DATA_SCOPES, 'offline'];
 // WHOOP sport_name -> category. Names are matched lowercased with '-'/'_' as
 // spaces. 'strength' sessions of 20+ minutes count as strength sessions.
 // 'excluded' activities (not exercise) earn no Effort Points even though WHOOP
-// records heart-rate zones for them. Anything unlisted is 'cardio'.
+// records heart-rate zones for them. Anything unlisted is 'cardio'. Oura uses this list too
+// (ouraActivityCategory), so a change here also changes how its workouts score.
 const WHOOP_SPORT_CATEGORIES = Object.freeze({
   weightlifting: 'strength',
   powerlifting: 'strength',
@@ -128,10 +129,12 @@ const OURA_ACTIVITY_CATEGORIES = Object.freeze({
   strengthTraining: 'strength',
   houseWork: 'excluded',
 });
-function ouraActivityCategory(activity) {
-  const name = String(activity || '');
-  return OURA_ACTIVITY_CATEGORIES[name] || whoopSportCategory(name.replace(/([a-z])([A-Z])/g, '$1 $2'));
-}
+// Compared by letters only: `iceBath` is WHOOP's `ice bath`, and `crossFit` its `crossfit`.
+const lettersOf = (name) => String(name || '').toLowerCase().replace(/[^a-z]/g, '');
+const CATEGORY_BY_LETTERS = new Map(
+  Object.entries({ ...WHOOP_SPORT_CATEGORIES, ...OURA_ACTIVITY_CATEGORIES }).map(([name, category]) => [lettersOf(name), category]),
+);
+const ouraActivityCategory = (activity) => CATEGORY_BY_LETTERS.get(lettersOf(activity)) || 'cardio';
 
 function ouraClient() {
   return {

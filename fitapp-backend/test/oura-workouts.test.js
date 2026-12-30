@@ -73,7 +73,7 @@ test('strength of 20 minutes or more counts without heart rate, unless entered b
   strength(20, 'confirmed', '2026-11-08');
   strength(19, 'confirmed', '2026-11-09');
   strength(45, 'manual', '2026-11-09');
-  strength(45, 'autodetected', DAY);
+  workout(45, { activity: 'crossFit', source: 'autodetected' }); // WHOOP's list has `crossfit`
   await sync(await user(), { days: 3 });
   assert.deepEqual([await day('2026-11-08'), await day('2026-11-09'), await day()], [[0, 0, 0, 1], [0, 0, 0, 0], [0, 0, 0, 1]]);
 });
@@ -108,11 +108,30 @@ test('no heart-rate reading or workout detail is stored', async () => {
   for (const text of ['127', 'cycling', 'bpm', 'confirmed']) assert.ok(!db.includes(text), text);
 });
 
-test('when Oura fails to give the heart rate, the Effort already stored stays', async () => {
+test('when Oura fails to give workouts or heart rate, the Effort already stored stays and the rest still syncs', async () => {
   workout(20).heartRate(125);
+  oura.days = { [DAY]: 5000 };
   const u = await user();
   await sync(u);
-  oura.answers.heartrate = () => json(500, {});
-  await assert.rejects(sync(u), /heartrate/);
-  assert.deepEqual(await day(), [20, 20, 0, 0]);
+  for (const [read, steps] of [['heartrate', 6000], ['workout', 7000]]) {
+    oura.days = { [DAY]: steps };
+    oura.answers = { [read]: () => json(500, {}) };
+    await sync(u);
+    assert.deepEqual(await day(), [20, 20, 0, 0], read);
+    assert.equal((await FitnessHistory.findOne({ effortPoints: 20 })).steps, steps, read);
+  }
+});
+
+test('Oura refusing workouts is remembered until a sync gets everything', async () => {
+  const u = await user();
+  const lastError = async () => (await User.findOne({ googleId: 'u1' })).ouraLastError;
+  oura.answers = { workout: () => json(403, { detail: 'Missing scopes: workout' }) };
+  await sync(u);
+  assert.equal(await lastError(), 'permission');
+  oura.answers = { workout: () => json(500, {}) };
+  await sync(u);
+  assert.equal(await lastError(), 'permission', 'an outage says nothing about the permission');
+  oura.answers = {};
+  await sync(u);
+  assert.equal(await lastError(), undefined);
 });

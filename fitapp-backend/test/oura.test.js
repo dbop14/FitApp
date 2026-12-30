@@ -246,7 +246,7 @@ test('a failed reconnect leaves a working Oura connection alone', async () => {
   assert.deepEqual([u.dataSource, u.ouraAccessToken, u.ouraRefreshToken], ['oura', 'ou-access', 'ou-refresh']);
 });
 
-test('nothing Oura says about the person is stored except their steps and weight', async () => {
+test('nothing Oura says about the person is stored except their steps, workout totals and weight', async () => {
   await user();
   oura.personal = { id: 'person-id', age: 94310, weight: 81.5, height: 9.8213, biological_sex: 'x-sex', email: 'someone@example.com' };
   await connect();

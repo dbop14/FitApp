@@ -6,6 +6,7 @@ const fixtures = require('./fixtures/google-health');
 const User = require('../models/User');
 const FitnessHistory = require('../models/FitnessHistory');
 const googleHealth = require('../services/health/googleHealth');
+const heartRate = require('../services/health/heartRate');
 const { startOfDay } = require('../services/scoring/officialResult');
 const health = require('../services/health');
 const { signState } = require('../utils/googleHealthAuth');
@@ -114,14 +115,14 @@ test('Apple Health/Whoop workouts: effort from heart-rate samples and max HR; da
   assert.equal(avg.moderateMinutes, 48);
   assert.equal(avg.effortPoints, 48);
 
-  assert.equal(googleHealth.effectiveMaxHr(500, require('../config/scoringV2')), 185, 'out-of-range max HR falls back to the default');
+  assert.equal(heartRate.effectiveMaxHr(500, require('../config/scoringV2')), 185, 'out-of-range max HR falls back to the default');
 });
 
 test('heart-rate gaps (lost signal) count at most 60 seconds', () => {
   const cfg = require('../config/scoringV2');
   const t0 = Date.parse('2026-11-05T12:00:00Z');
   const samples = [{ t: t0, bpm: 150 }, { t: t0 + 10 * 60000, bpm: 150 }];
-  const z = googleHealth.zoneMinutesFromSamples(samples, '2026-11-05T12:00:00Z', '2026-11-05T12:11:00Z', 185, cfg);
+  const z = heartRate.zoneMinutesFromSamples(samples, '2026-11-05T12:00:00Z', '2026-11-05T12:11:00Z', 185, cfg);
   assert.equal(z.vigorousMinutes, 2); // 60 s + 60 s, not 11 minutes
 });
 

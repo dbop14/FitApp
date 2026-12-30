@@ -279,8 +279,6 @@ module.exports = {
   parseWeights,
   parseWorkouts,
   parseHeartRate,
-  zoneMinutesFromSamples,
-  effectiveMaxHr,
   durationSeconds,
   GoogleHealthError,
 };

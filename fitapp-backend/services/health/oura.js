@@ -103,7 +103,7 @@ async function getHeartRate(user, start, end) {
 }
 
 // Throws when a heart-rate read fails: scoring without it would replace Effort already
-// stored with 0.
+// stored with 0. syncHealthHistory then goes on without workouts.
 async function getWorkouts(user, startYmd, endYmd, config = SCORING_V2) {
   // Oura files a workout before 4am under the day before, so ask for one day more.
   const records = await readAll(user, 'workout', dateRange(dayBefore(startYmd), endYmd));
