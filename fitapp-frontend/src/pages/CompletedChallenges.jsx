@@ -5,6 +5,7 @@ import { fetchWithAuth, getApiUrl } from '../utils/apiService'
 import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
+import RankingRow from '../components/ui/RankingRow'
 import EmptyState from '../components/ui/EmptyState'
 import LoadingSpinner from '../components/ui/LoadingSpinner'
 import { isChallengeOver, rankingsTitle } from '../utils/challengeDays'
@@ -284,7 +285,7 @@ const CompletedChallenges = () => {
                 {challengeRankings.map((participant, index) => {
                   const rank = participant.rank || index + 1
                   return (
-                    <li key={participant.userId} className="flex items-center gap-3 px-3 py-3">
+                    <RankingRow key={participant.userId} challengeId={selectedChallenge._id} participant={participant} className="gap-3 px-3 py-3">
                       <span
                         className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${RANK_BADGE[rank] || 'text-ink-subtle'}`}
                       >
@@ -297,7 +298,7 @@ const CompletedChallenges = () => {
                       <span className="font-semibold tabular-nums text-ink-muted">
                         {participant.totalPoints?.toLocaleString() || participant.points?.toLocaleString() || 0} pts
                       </span>
-                    </li>
+                    </RankingRow>
                   )
                 })}
               </ol>

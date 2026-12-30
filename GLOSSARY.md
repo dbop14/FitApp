@@ -72,6 +72,9 @@ _Avoid_: Using this for Points v2
 **Weight Points**:
 Points v2's points for Weight Progress, updated throughout the Challenge. Only so much Weight Progress counts per week, and less for gaining than for losing; the rest counts in later weeks if it lasts. Measured to the newest Weigh-in by the day it was recorded for, not when it was entered.
 
+**Points History**:
+A Participant's points in one Points v2 Challenge, split by the day they were earned and by type. It always adds up to their score.
+
 **Provisional Day**:
 A day in a Points v2 Challenge whose activity can still change as late data arrives.
 
