@@ -65,4 +65,7 @@ function checkEdit(challenge, body, now = new Date()) {
   return { changes };
 }
 
-module.exports = { checkEdit, fixedFields };
+// A Weight Goal sent when creating or joining. Older versions of the app send none.
+const isWeightGoal = (v) => v === undefined || v === null || v === 'lose' || v === 'gain';
+
+module.exports = { checkEdit, fixedFields, isWeightGoal };

@@ -40,6 +40,7 @@ const ChallengeDashboard = () => {
         isCurrentUser: participant.userId === user?.sub,
         // Points v2 (absent for Classic)
         scoringMode: participant.scoringMode || 'classic',
+        weightGoal: participant.weightGoal || 'lose',
         breakdown: participant.breakdown || null,
         today: participant.today || null,
         weeks: participant.weeks || []

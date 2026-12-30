@@ -27,6 +27,9 @@ const ChallengeParticipantSchema = new mongoose.Schema({
   startingWeightDate: { type: String }, // 'YYYY-MM-DD' of the Weigh-in that set startingWeight
   // Data source locked for the life of a v2 challenge (set on join).
   lockedSource: { type: String },
+  // Weight Goal, chosen on joining and never changed. Missing means 'lose'. For 'gain',
+  // weightLossPoints and weightLossPercentage hold the points and percentage for gaining.
+  weightGoal: { type: String, enum: ['lose', 'gain'], immutable: true },
   finalWeight: { type: Number }, // the weight behind the Official Result; lastWeight keeps following new readings
   // Saved with the Official Result, so it outlives the weights behind it. Null: there was
   // nothing to work it out from. Missing: frozen before it was saved.
@@ -93,7 +96,9 @@ ChallengeParticipantSchema.pre('save', async function () {
   if (!user) return;
   this.scoringMode = 'v2';
   const { keptLock, sourceToLock } = require('../services/health/sourceLock');
-  this.lockedSource = (await keptLock(this.challengeId, this.userId)) || sourceToLock(user);
+  const kept = await keptLock(this.challengeId, this.userId);
+  this.lockedSource = kept?.lockedSource || sourceToLock(user);
+  if (kept?.weightGoal) this.weightGoal = kept.weightGoal;
 });
 
 // Add unique compound index to prevent duplicate participants

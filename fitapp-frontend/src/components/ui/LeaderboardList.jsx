@@ -14,7 +14,7 @@ const V2_CATEGORIES = [
   { key: 'effort', label: 'Effort Points', icon: 'flame' },
   { key: 'strength', label: 'Strength', icon: 'dumbbell' },
   { key: 'weekly', label: 'Weekly bonus', icon: 'calendar-check' },
-  { key: 'weightLoss', label: 'Weight loss', icon: 'trending-down' },
+  { key: 'weightLoss', label: 'Weight', icon: 'scale' },
 ]
 
 // Top-three rank badges: gold, silver, bronze tones on the medal icon.
@@ -48,6 +48,9 @@ const V2Breakdown = ({ participant }) => {
             {t?.provisional && <span className="chip chip-warning">Provisional</span>}
           </span>
         )}
+        <span>
+          Weight goal: <span className="font-semibold text-ink">{participant.weightGoal === 'gain' ? 'Gain' : 'Lose'}</span>
+        </span>
         {participant.weeks?.length > 0 && (
           <span>
             Weekly bonus earned {weeksEarned} {weeksEarned === 1 ? 'week' : 'weeks'}.
@@ -135,7 +138,7 @@ const LeaderboardList = ({ participants, currentUserId, onCardTap }) => {
                     )}
                     {!isV2 && participant.stepGoalPoints !== undefined && <span>Step points: {participant.stepGoalPoints}</span>}
                     {participant.weightLossPercentage !== null && participant.weightLossPercentage !== undefined && (
-                      <span>Weight loss: {participant.weightLossPercentage.toFixed(1)}%</span>
+                      <span>Weight {participant.weightGoal === 'gain' ? 'gain' : 'loss'}: {participant.weightLossPercentage.toFixed(1)}%</span>
                     )}
                   </div>
                 </div>

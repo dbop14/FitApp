@@ -134,6 +134,16 @@ for (const [label, startDate, endDate] of [
     assert.deepEqual(cards('2026-12-22', { ann: 190 }, challenge), [], 'the Monday before the start does not count');
   });
 
+  test(`dates ${label}: someone gaining weight gets a card for a gain, in Points v2 only`, () => {
+    const cards = (weight, scoringMode = 'v2') => once(a.dueWeightLossCards, [{ ...challenge, scoringMode }],
+      ctx(est('2027-01-05', '09:00'), { participants: participants({ startingWeight: 150, weightGoal: 'gain' }), yesterdaysWeights: new Map([['ann', weight]]) }));
+    const [card] = cards(151.8);
+    assert.match(card.message, /^Congratulations Ann! You've gained 1\.2% of your starting weight/);
+    assert.deepEqual(card.cardData, { userName: 'Ann', weightLossPercentage: 1.2, weightGoal: 'gain' });
+    assert.deepEqual(cards(148), [], 'losing is not progress toward gaining');
+    assert.deepEqual(cards(151.8, 'classic'), [], 'Classic only knows weight loss');
+  });
+
   test(`dates ${label}: welcome for people who joined in the last day, not for long-time Participants`, () => {
     const now = est('2026-12-23');
     const cards = (hoursAgo, at = now) => once(a.dueWelcomes, [challenge], ctx(at, { participants: participants({ joinedAt: new Date(at - hoursAgo * HOUR) }).slice(0, 1) }));

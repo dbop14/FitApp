@@ -33,6 +33,7 @@ function buildConfig(challenge, participant, asOf) {
     startDate: String(challenge.startDate).slice(0, 10),
     endDate: challenge.endDate ? String(challenge.endDate).slice(0, 10) : null,
     startingWeight: participant.startingWeight || null,
+    weightGoal: participant.weightGoal,
     asOf: asOf.toISOString(),
   };
 }
