@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - UI overhaul
 
 ### Added
+- On dev, the app no longer flashes unstyled while it waits for its font from Google.
 - The app recovers by itself when it opens while the server is restarting, instead of staying on a white screen.
 - Optional nightly backups for production: one encrypted restic backup of both databases, uploaded photos and Synapse's
   files, deleted after `BACKUP_KEEP_DAYS`, with a restore command. Off until `COMPOSE_PROFILES=backup`. See "Backup" in

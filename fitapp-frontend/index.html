@@ -123,6 +123,10 @@
     <title>FitApp - Fitness Challenge Application</title>
     <meta name="description" content="FitApp is a fitness challenge application that helps users track their fitness progress, participate in fitness competitions with friends, and stay motivated through social fitness challenges. The application syncs with the data source you connect, such as Google Health or WHOOP, to track daily steps, activity and weight." />
     
+    <!-- The font must not hold up the page. An @import in index.css did: on the dev server, none
+         of the app's styles applied until Google answered. "print" loads it without waiting. -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" media="print" onload="this.media='all'" />
+
     <!-- Google Identity Services -->
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <!-- Suppress Vite HMR WebSocket errors when accessed via tunnel -->
