@@ -71,8 +71,7 @@ function ouraMembershipLapsed(user) {
   return getHealthSource(user)?.name === 'oura' && user.ouraLastError === 'membership';
 }
 
-// Combine adapter output into one row per day. `workouts: null` means the source reports no
-// activity at all, so the rows leave it out and writeRows keeps what the day has.
+// Combine adapter output into one row per day.
 function buildDailyRows({ steps, weights, workouts }) {
   const rows = new Map();
   const row = (date) => {
@@ -94,7 +93,6 @@ function buildDailyRows({ steps, weights, workouts }) {
   const queriedDays = new Set((steps || []).map((s) => s.date));
   for (const date of queriedDays) {
     const r = row(date);
-    if (workouts === null) continue;
     r.effortPoints = r.effortPoints || 0;
     r.moderateMinutes = r.moderateMinutes || 0;
     r.vigorousMinutes = r.vigorousMinutes || 0;

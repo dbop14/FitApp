@@ -5,13 +5,19 @@
 // Steps: Oura's daily total, on the day Oura gives it. That day runs from 4am to 4am and
 // can't be split at midnight, so this is the one exception to calendar days in APP_TIMEZONE.
 // A day Oura doesn't return is missing data (null), not 0 steps.
+//
+// Effort: heart rate only (decided in #49). Oura's intensity label is ignored: it says
+// `moderate` whatever the heart rate was.
 
-const { OURA_API_BASE } = require('../../config/healthSources');
+const SCORING_V2 = require('../../config/scoringV2');
+const { OURA_API_BASE, ouraActivityCategory } = require('../../config/healthSources');
 const { OuraError, ouraRequest, ensureValidOuraToken } = require('../../utils/ouraAuth');
-const { dayNumber, fromDayNumber } = require('../scoring/scoreChallengeV2');
+const { effectiveMaxHr, zoneMinutesFromSamples } = require('./heartRate');
+const { effortPointsForWorkout, dayNumber, fromDayNumber } = require('../scoring/scoreChallengeV2');
 
 const MAX_PAGES = 40;
 const dayAfter = (ymd) => fromDayNumber(dayNumber(ymd) + 1);
+const dayBefore = (ymd) => fromDayNumber(dayNumber(ymd) - 1);
 
 // Oura answers 403 both for a missing permission and for a lapsed Membership. Its `detail`
 // may say which. `needsNoPermission`: then only the Membership is left.
@@ -88,8 +94,45 @@ async function getWeights(user, startYmd, endYmd) {
   return [{ date: endYmd, time: new Date().toISOString(), weightLbs: Math.round((weight / KG_PER_LB) * 10) / 10, undated: true }];
 }
 
-// Not built yet: #50. null, unlike [], leaves the activity another source recorded alone.
-const getWorkouts = async () => null;
+async function getHeartRate(user, start, end) {
+  const range = { start_datetime: new Date(start).toISOString(), end_datetime: new Date(end).toISOString() };
+  return (await readAll(user, 'heartrate', range))
+    .map((h) => ({ t: Date.parse(h.timestamp), bpm: h.bpm }))
+    .filter((h) => Number.isFinite(h.t) && h.bpm > 0)
+    .sort((a, b) => a.t - b.t);
+}
+
+// Throws when a heart-rate read fails: scoring without it would replace Effort already
+// stored with 0.
+async function getWorkouts(user, startYmd, endYmd, config = SCORING_V2) {
+  // Oura files a workout before 4am under the day before, so ask for one day more.
+  const records = await readAll(user, 'workout', dateRange(dayBefore(startYmd), endYmd));
+  const maxHr = effectiveMaxHr(user.maxHeartRate, config);
+  const out = [];
+  for (const w of records) {
+    const { start_datetime: start, end_datetime: end } = w;
+    if (!start || !end) continue;
+    const date = start.slice(0, 10); // the start has the wearer's own UTC offset. Not `day`, see above.
+    if (date < startYmd || date > endYmd) continue;
+    const minutes = (Date.parse(end) - Date.parse(start)) / 60000;
+    const category = ouraActivityCategory(w.activity);
+    const samples = category !== 'excluded' && minutes >= config.MIN_WORKOUT_MINUTES ? await getHeartRate(user, start, end) : [];
+    const zones = zoneMinutesFromSamples(samples, start, end, maxHr, config);
+    const durationMinutes = Math.round(minutes);
+    out.push({
+      date,
+      start,
+      end,
+      type: w.activity,
+      category,
+      durationMinutes,
+      ...zones,
+      effortPoints: effortPointsForWorkout({ start, end, ...zones }, config),
+      isStrength: category === 'strength' && w.source !== 'manual' && durationMinutes >= config.STRENGTH_MIN_MINUTES,
+    });
+  }
+  return out.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+}
 
 // --- Connect-time check --------------------------------------------------------------
 

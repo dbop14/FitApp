@@ -312,7 +312,7 @@ const StepsHistory = () => {
             })
           }
           
-          // Fill in actual step data, plus workout effort and strength (Google Health / WHOOP)
+          // Fill in actual step data, plus workout effort and strength (sources that report them)
           data.forEach(entry => {
             if (!entry.date) return
             const dateKey = new Date(entry.date).toISOString().split('T')[0]

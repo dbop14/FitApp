@@ -9,7 +9,7 @@ import DeleteSourceDataModal from '../components/DeleteSourceDataModal'
 import OuraConsentModal from '../components/OuraConsentModal'
 import { forgetDeletedSource } from '../utils/healthCopies'
 import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, startWhoopConnect, startOuraConnect, disconnectSource, updateMaxHeartRate } from '../utils/apiService'
-import { availableSources, OURA_DAY_NOTE, OURA_MEMBERSHIP_NOTE, OURA_WEIGHT_NOTE } from '../utils/dataSources'
+import { availableSources, OURA_DAY_NOTE, OURA_MEMBERSHIP_NOTE, OURA_WEIGHT_NOTE, OURA_WORKOUT_NOTE } from '../utils/dataSources'
 
 const GOOGLE_HEALTH_ERRORS = {
   ACCOUNT_NOT_LINKED: 'Your Fitbit login has not been moved to a Google account yet. Move it in the Fitbit app, then connect again.',
@@ -62,7 +62,38 @@ const DeleteDataRow = ({ isLoading, connected, onDelete }) => (
   </div>
 )
 
-// One card per selectable source (WHOOP, Google Health)
+// `when`: what this source uses the number for
+const MaxHeartRateField = ({ when, value, defaultValue, onChange, onSave, isLoading }) => (
+  <div className="border-t border-line px-4 py-4 sm:px-5">
+    <label htmlFor="max-hr" className="label mb-0">
+      Max heart rate
+    </label>
+    <p className="mt-1 text-xs text-ink-muted">
+      {when} Leave blank to use {defaultValue} bpm. A rough guide is 220 minus your age.
+    </p>
+    <div className="mt-3 flex items-center gap-2">
+      <div className="relative w-32">
+        <input
+          id="max-hr"
+          type="number"
+          inputMode="numeric"
+          min="120"
+          max="230"
+          placeholder={String(defaultValue)}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="input pr-12"
+        />
+        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-muted">bpm</span>
+      </div>
+      <button onClick={onSave} disabled={isLoading} className="btn btn-secondary ml-auto">
+        Save
+      </button>
+    </div>
+  </div>
+)
+
+// One card per selectable source (WHOOP, Google Health, Oura)
 const SourceCard = ({ id, name, icon, connected, onConnect, onDisconnect, connectLabel, blurb, activeText, highlight, children, dataSource, isLoading, onSwitch, onDelete }) => {
   const active = dataSource === id
   return (
@@ -358,6 +389,7 @@ const DataSourceSettings = () => {
     }
   }
 
+  const maxHeartRateProps = { value: maxHeartRate, defaultValue: defaultMaxHeartRate, onChange: setMaxHeartRate, onSave: handleSaveMaxHeartRate, isLoading }
   const sourceChoices = availableSources({ googleHealthEnabled, whoopEnabled, ouraEnabled }) || 'a new source'
 
   const handleBack = () => {
@@ -492,33 +524,7 @@ const DataSourceSettings = () => {
                 highlight={dataSource === 'fitbit'}
               >
                 {googleHealthConnected && (
-                  <div className="border-t border-line px-4 py-4 sm:px-5">
-                    <label htmlFor="max-hr" className="label mb-0">
-                      Max heart rate
-                    </label>
-                    <p className="mt-1 text-xs text-ink-muted">
-                      Used to work out your Effort when your workouts don't include heart-rate zones. Leave blank to use {defaultMaxHeartRate} bpm. A rough guide is 220 minus your age.
-                    </p>
-                    <div className="mt-3 flex items-center gap-2">
-                      <div className="relative w-32">
-                        <input
-                          id="max-hr"
-                          type="number"
-                          inputMode="numeric"
-                          min="120"
-                          max="230"
-                          placeholder={String(defaultMaxHeartRate)}
-                          value={maxHeartRate}
-                          onChange={(e) => setMaxHeartRate(e.target.value)}
-                          className="input pr-12"
-                        />
-                        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-muted">bpm</span>
-                      </div>
-                      <button onClick={handleSaveMaxHeartRate} disabled={isLoading} className="btn btn-secondary ml-auto">
-                        Save
-                      </button>
-                    </div>
-                  </div>
+                  <MaxHeartRateField {...maxHeartRateProps} when="Used to work out your Effort when your workouts don't include heart-rate zones." />
                 )}
               </SourceCard>
             )}
@@ -536,8 +542,8 @@ const DataSourceSettings = () => {
                 onDisconnect={() => handleDisconnect('oura')}
                 onDelete={askToDelete('oura')}
                 connectLabel="Connect Oura"
-                blurb="Syncs your daily steps and the weight in your Oura profile. Needs an active Oura Membership. Sleep is not read."
-                activeText="Your steps and weight sync from Oura"
+                blurb="Syncs your daily steps, workouts and the weight in your Oura profile. Needs an active Oura Membership. Sleep is not read."
+                activeText="Your steps, workouts and weight sync from Oura"
               >
                 {dataSource === 'oura' && ouraConnected && (ouraMembershipLapsed || needsReconnect) && (
                   <div className="border-t border-line px-4 py-4 sm:px-5">
@@ -547,7 +553,7 @@ const DataSourceSettings = () => {
                         <p>{OURA_MEMBERSHIP_NOTE}</p>
                       ) : (
                         <div>
-                          <p>Your Oura connection stopped working. Reconnect, and allow all four permissions, to keep your steps and weight syncing.</p>
+                          <p>Your Oura connection stopped working. Reconnect, and allow all four permissions, to keep your steps, workouts and weight syncing.</p>
                           <button onClick={() => setAskingOuraConsent(true)} disabled={isLoading} className="btn btn-sm btn-primary mt-3">
                             Reconnect Oura
                           </button>
@@ -556,7 +562,11 @@ const DataSourceSettings = () => {
                     </div>
                   </div>
                 )}
+                {ouraConnected && (
+                  <MaxHeartRateField {...maxHeartRateProps} when="Used to work out your Effort from your heart rate during workouts." />
+                )}
                 <div className="space-y-2 border-t border-line px-4 py-4 text-xs text-ink-muted sm:px-5">
+                  <p>{OURA_WORKOUT_NOTE}</p>
                   <p>{OURA_WEIGHT_NOTE}</p>
                   <p>{OURA_DAY_NOTE}</p>
                 </div>

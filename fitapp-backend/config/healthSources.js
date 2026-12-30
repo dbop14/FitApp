@@ -122,6 +122,17 @@ function isOuraEnabled() {
   return String(process.env.OURA_ENABLED || '').toLowerCase() === 'true';
 }
 
+// Oura activity -> category, as for WHOOP. Oura doesn't publish its names, which look like
+// `strengthTraining`: these were seen in the ring test (#49), the rest follow WHOOP's list.
+const OURA_ACTIVITY_CATEGORIES = Object.freeze({
+  strengthTraining: 'strength',
+  houseWork: 'excluded',
+});
+function ouraActivityCategory(activity) {
+  const name = String(activity || '');
+  return OURA_ACTIVITY_CATEGORIES[name] || whoopSportCategory(name.replace(/([a-z])([A-Z])/g, '$1 $2'));
+}
+
 function ouraClient() {
   return {
     clientId: process.env.OURA_CLIENT_ID,
@@ -139,6 +150,7 @@ module.exports = {
   OURA_SCOPES,
   OURA_USER_AGENT,
   isOuraEnabled,
+  ouraActivityCategory,
   ouraClient,
   WHOOP_API_BASE,
   WHOOP_AUTH_URL,
