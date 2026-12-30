@@ -10,9 +10,12 @@ import StackedAvatars from '../components/ui/StackedAvatars'
 import PageHeader from '../components/ui/PageHeader'
 import Icon from '../components/ui/Icon'
 import Modal from '../components/ui/Modal'
+import RankingRow from '../components/ui/RankingRow'
 import EmptyState from '../components/ui/EmptyState'
 import { fetchWithAuth, getApiUrl, authHeaders } from '../utils/apiService'
 import { useChallenges } from '../hooks/useChallenges'
+import WeightGoalPicker from '../components/ui/WeightGoalPicker'
+import { keptGoalNote } from '../utils/weightGoal'
 import { weighInDayNote } from '../utils/weighIn'
 import { isChallengeOver, rankingsTitle } from '../utils/challengeDays'
 
@@ -34,6 +37,7 @@ const Challenge = () => {
   const [showForm, setShowForm] = useState(false)
   const [showManagerModal, setShowManagerModal] = useState(false)
   const [showJoinCodeModal, setShowJoinCodeModal] = useState(false)
+  const [weightGoal, setWeightGoal] = useState('lose')
   const [showStartingWeightModal, setShowStartingWeightModal] = useState(false)
   const [challengeCode, setChallengeCode] = useState('')
   const [startingWeight, setStartingWeight] = useState('')
@@ -263,7 +267,7 @@ const Challenge = () => {
       const challengeStart = challenge.startDate ? parseLocalDate(challenge.startDate) : null
       const isFutureChallenge = challengeStart && challengeStart > today
       
-      if (isFutureChallenge) {
+      if (isFutureChallenge && challenge.scoringMode !== 'v2') {
         // For future challenges, join without starting weight
         // The weight will be set on the first weigh-in day
         try {
@@ -313,8 +317,9 @@ const Challenge = () => {
           alert(`Failed to join challenge: ${err.message || 'Please try again.'}`)
         }
       } else {
-        // For current/past challenges, show starting weight modal
-        setValidatedChallenge(challenge)
+        // Ask for the starting weight if it has started, and in Points v2 for the weight goal
+        setValidatedChallenge({ ...challenge, isUpcoming: Boolean(isFutureChallenge) })
+        setWeightGoal('lose')
         setShowJoinCodeModal(false)
         setShowStartingWeightModal(true)
       }
@@ -343,9 +348,9 @@ const Challenge = () => {
       return
     }
 
-    // Validate starting weight
-    const weight = parseFloat(startingWeight)
-    if (!startingWeight.trim() || isNaN(weight) || weight <= 0) {
+    // Validate starting weight. An upcoming challenge doesn't ask for one.
+    const weight = validatedChallenge.isUpcoming ? null : parseFloat(startingWeight)
+    if (!validatedChallenge.isUpcoming && (!startingWeight.trim() || isNaN(weight) || weight <= 0)) {
       alert('Please enter a valid starting weight.')
       return
     }
@@ -360,7 +365,8 @@ const Challenge = () => {
         },
         body: JSON.stringify({
           challengeCode: challengeCode.trim(),
-          startingWeight: weight
+          startingWeight: weight,
+          weightGoal: validatedChallenge.scoringMode === 'v2' ? weightGoal : undefined
         })
       })
       
@@ -368,7 +374,7 @@ const Challenge = () => {
         console.log('✅ Successfully joined challenge')
         
         // Save challenge to context immediately so it's available
-        const { challenge: joinedChallenge } = await participantResponse.json()
+        const { challenge: joinedChallenge, participant } = await participantResponse.json()
         saveChallenge(joinedChallenge)
         
         // Small delay to ensure backend has processed the participant record
@@ -387,7 +393,7 @@ const Challenge = () => {
         setStartingWeight('')
         setShowStartingWeightModal(false)
         setValidatedChallenge(null)
-        alert('Successfully joined the challenge!')
+        alert(`Successfully joined the challenge!${validatedChallenge.isUpcoming ? ' Your starting weight will be set on the first weigh-in day.' : ''}${keptGoalNote(validatedChallenge, weightGoal, participant)}`)
       } else {
         const errorData = await participantResponse.json().catch(() => ({ error: 'Unknown error' }))
         if (errorData.error === 'User is already a participant in this challenge') {
@@ -574,12 +580,16 @@ const Challenge = () => {
     }
   }
 
-  // The current user's Weight-loss Percentage, or null while there is none
-  const getWeightLossPercentage = (challengeId) => {
+  // The percentage the current user has lost, or gained if that is their Weight Goal.
+  // The percentage is null while there is none.
+  const getWeightProgress = (challengeId) => {
     const participants = challengeParticipants[challengeId] || []
     const currentUserParticipant = participants.find(p => p.userId === user?.sub)
     
-    return currentUserParticipant?.weightLossPercentage ?? null
+    return {
+      percentage: currentUserParticipant?.weightLossPercentage ?? null,
+      gaining: currentUserParticipant?.weightGoal === 'gain'
+    }
   }
 
   const authBlocked = !jwtToken || isJWTTokenExpired()
@@ -677,7 +687,7 @@ const Challenge = () => {
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {userChallenges.map((challenge) => {
                 const participants = challengeParticipants[challenge._id] || []
-                const weightLossPercentage = getWeightLossPercentage(challenge._id)
+                const { percentage, gaining } = getWeightProgress(challenge._id)
                 const status = getChallengeStatus(challenge)
                 const open = () => {
                   if (authBlocked) {
@@ -750,10 +760,10 @@ const Challenge = () => {
 
                       <div className="mt-4 grid grid-cols-2 gap-2">
                         <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2">
-                          <Icon name="trending-down" className="h-4 w-4 text-accent-ink" />
+                          <Icon name={gaining ? 'trending-up' : 'trending-down'} className="h-4 w-4 text-accent-ink" />
                           <div>
-                            <p className="text-[11px] text-ink-muted">Your weight loss</p>
-                            <p className="text-sm font-bold text-ink">{weightLossPercentage === null ? '–' : weightLossPercentage > 0 ? `-${weightLossPercentage.toFixed(1)}%` : '0%'}</p>
+                            <p className="text-[11px] text-ink-muted">Your weight {gaining ? 'gain' : 'loss'}</p>
+                            <p className="text-sm font-bold text-ink">{percentage === null ? '–' : percentage > 0 ? `${gaining ? '+' : '-'}${percentage.toFixed(1)}%` : '0%'}</p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2">
@@ -878,14 +888,14 @@ const Challenge = () => {
       <Modal
         isOpen={!!(showStartingWeightModal && validatedChallenge && !authBlocked)}
         onClose={handleStartingWeightCancel}
-        title="Your starting weight"
+        title={validatedChallenge?.isUpcoming ? 'Your weight goal' : 'Your starting weight'}
         icon="scale"
         footer={
           <>
             <Button variant="secondary" onClick={handleStartingWeightCancel}>
               Back
             </Button>
-            <Button variant="primary" onClick={handleStartingWeightSubmit} disabled={!startingWeightValid}>
+            <Button variant="primary" onClick={handleStartingWeightSubmit} disabled={!validatedChallenge?.isUpcoming && !startingWeightValid}>
               Join challenge
               <Icon name="arrow-right" className="h-4 w-4" />
             </Button>
@@ -898,31 +908,38 @@ const Challenge = () => {
             <div>
               <p className="font-semibold">{validatedChallenge.name}</p>
               <p className="opacity-90">
-                {weighInDayNote(validatedChallenge)
+                {validatedChallenge.isUpcoming
+                  ? 'Your starting weight will be set on the first weigh-in day.'
+                  : weighInDayNote(validatedChallenge)
                   ? `${weighInDayNote(validatedChallenge)} This one is only shown until your first weigh-in, which sets your starting weight.`
                   : 'This weight is used to track your progress through the challenge.'}
               </p>
             </div>
           </div>
         )}
-        <label className="label" htmlFor="challenge-starting-weight">
-          Starting weight (lbs)
-        </label>
-        <input
-          id="challenge-starting-weight"
-          type="number"
-          inputMode="decimal"
-          step="0.1"
-          value={startingWeight}
-          onChange={(e) => setStartingWeight(e.target.value)}
-          placeholder="e.g. 154.5"
-          className="input"
-          autoFocus
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') handleStartingWeightSubmit()
-          }}
-        />
-        <p className="mt-2 text-sm text-ink-muted">Enter your current weight in pounds.</p>
+        {!validatedChallenge?.isUpcoming && (
+          <div className="mb-4">
+            <label className="label" htmlFor="challenge-starting-weight">
+              Starting weight (lbs)
+            </label>
+            <input
+              id="challenge-starting-weight"
+              type="number"
+              inputMode="decimal"
+              step="0.1"
+              value={startingWeight}
+              onChange={(e) => setStartingWeight(e.target.value)}
+              placeholder="e.g. 154.5"
+              className="input"
+              autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleStartingWeightSubmit()
+              }}
+            />
+            <p className="mt-2 text-sm text-ink-muted">Enter your current weight in pounds.</p>
+          </div>
+        )}
+        {validatedChallenge?.scoringMode === 'v2' && <WeightGoalPicker value={weightGoal} onChange={setWeightGoal} />}
       </Modal>
 
       {/* Completed challenge */}
@@ -950,13 +967,13 @@ const Challenge = () => {
                 <h4 className="section-title mb-2">{rankingsTitle(selectedCompletedChallenge)}</h4>
                 <ol className="overflow-hidden rounded-xl border border-line list-divided">
                   {completedChallengeRankings.map((participant, index) => (
-                    <li key={participant.userId} className="flex items-center justify-between gap-3 px-3 py-2.5">
-                      <span className="flex items-center gap-3">
+                    <RankingRow key={participant.userId} challengeId={selectedCompletedChallenge._id} participant={participant} className="gap-3 px-3 py-2.5">
+                      <span className="flex flex-1 items-center gap-3">
                         <span className="w-6 text-center font-bold tabular-nums text-brand-ink">{participant.rank || index + 1}</span>
                         <span className="font-medium text-ink">{(participant.name || 'Unknown User').split(' ')[0]}</span>
                       </span>
                       <span className="font-semibold tabular-nums text-ink-muted">{participant.totalPoints || 0} pts</span>
-                    </li>
+                    </RankingRow>
                   ))}
                 </ol>
               </div>

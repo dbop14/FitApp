@@ -11,6 +11,14 @@
  */
 :root {
   color-scheme: light;
+  /* Points History: one color per type of points. Chosen so that every pair can be told
+     apart with any color blindness, because a missing type puts any two next to each other. */
+  --points-steps: #2126dc;
+  --points-goal: #16c9b9;
+  --points-effort: #ff8c38;
+  --points-strength: #b880ff;
+  --points-weekly: #746a00;
+  --points-weight: #a20072;
   --canvas: 246 248 251;
   --surface: 255 255 255;
   --surface-2: 243 245 248;
@@ -179,6 +187,12 @@
 
 .dark {
   color-scheme: dark;
+  --points-steps: #1f56ff;
+  --points-goal: #27cfa3;
+  --points-effort: #ff8e0b;
+  --points-strength: #c397ff;
+  --points-weekly: #786500;
+  --points-weight: #c10089;
   --canvas: 10 15 28;
   --surface: 18 26 43;
   --surface-2: 26 35 56;

@@ -138,13 +138,13 @@ async function keepLockAfterLeaving(participant) {
     if (!user) return;
     lockedSource = sourceToLock(user);
   }
-  await SourceLock.updateOne({ challengeId, userId }, { $set: { lockedSource } }, { upsert: true });
+  const { weightGoal } = participant;
+  await SourceLock.updateOne({ challengeId, userId }, { $set: { lockedSource, ...(weightGoal && { weightGoal }) } }, { upsert: true });
 }
 
-// The source kept from an earlier time in this challenge, or null.
+// What was kept from an earlier time in this challenge ({ lockedSource, weightGoal }), or null.
 async function keptLock(challengeId, userId) {
-  const kept = await SourceLock.findOne({ challengeId: String(challengeId), userId }).lean();
-  return kept ? kept.lockedSource : null;
+  return SourceLock.findOne({ challengeId: String(challengeId), userId }).lean();
 }
 
 module.exports = { keepLockAfterLeaving, keptLock, getActiveLocks, checkSwitch, switchSource, moveLocks, isLockedTo, sourceToLock, sourceLabel, UPGRADES };

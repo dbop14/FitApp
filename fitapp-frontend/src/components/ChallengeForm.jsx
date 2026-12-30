@@ -5,6 +5,7 @@ import { authHeaders } from '../utils/apiService'
 import { compressImage } from '../utils/imageCompression'
 import Modal from './ui/Modal'
 import Icon from './ui/Icon'
+import WeightGoalPicker from './ui/WeightGoalPicker'
 
 const ChallengeForm = ({ onCreate, onClose }) => {
   const [name, setName] = useState('')
@@ -17,6 +18,7 @@ const ChallengeForm = ({ onCreate, onClose }) => {
   const [challengeCode, setChallengeCode] = useState('')
   const [weighInDay, setWeighInDay] = useState('monday')
   const [scoringMode, setScoringMode] = useState('v2')
+  const [weightGoal, setWeightGoal] = useState('lose')
   const [selectedPhoto, setSelectedPhoto] = useState(null)
   const [photoPreview, setPhotoPreview] = useState(null)
   
@@ -85,7 +87,8 @@ const ChallengeForm = ({ onCreate, onClose }) => {
       challengeCode,
       startingWeight: null, // Starting weight will be set on first weigh-in day
       weighInDay,
-      scoringMode
+      scoringMode,
+      weightGoal: scoringMode === 'v2' ? weightGoal : undefined
     }
 
     console.log('🌐 Sending to:', API_BASE_URL)
@@ -236,7 +239,7 @@ const ChallengeForm = ({ onCreate, onClose }) => {
           <legend className="label">Scoring</legend>
           <div className="grid grid-cols-1 gap-2">
             {[
-              { value: 'v2', title: 'Points v2', icon: 'sparkles', text: 'Points for steps, a daily goal bonus, workouts (Effort Points), strength sessions, a weekly consistency bonus and weight loss. Each participant\'s data source is locked when they join.' },
+              { value: 'v2', title: 'Points v2', icon: 'sparkles', text: 'Points for steps, a daily goal bonus, workouts (Effort Points), strength sessions, a weekly consistency bonus, and weight loss or gain. Each participant\'s data source is locked when they join.' },
               { value: 'classic', title: 'Classic', icon: 'target', text: 'Points for each day you reach the step goal, plus weight-loss points, updated throughout the challenge.' },
             ].map((opt) => {
               const selected = scoringMode === opt.value
@@ -270,6 +273,8 @@ const ChallengeForm = ({ onCreate, onClose }) => {
             })}
           </div>
         </fieldset>
+
+        {scoringMode === 'v2' && <WeightGoalPicker value={weightGoal} onChange={setWeightGoal} />}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>

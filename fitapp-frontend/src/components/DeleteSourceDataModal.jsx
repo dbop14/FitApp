@@ -113,7 +113,7 @@ const DeleteSourceDataModal = ({ source, name, onClose, onDeleted }) => {
               <p className="font-semibold">This stays:</p>
               <ul className="mt-1 list-disc space-y-1 pl-5 text-ink-muted">
                 <li>Weights you typed in ({preview.typedWeights}), and data from other sources</li>
-                <li>Points, ranks and weight-loss percentages of challenges that are over</li>
+                <li>Points, ranks and weight-change percentages of challenges that are over</li>
                 <li>Your own chat messages, and the bot's step updates that list everyone</li>
               </ul>
             </div>

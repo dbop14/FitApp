@@ -102,7 +102,7 @@ const PrivacyPolicy = () => {
           <ul className="list-disc pl-6 space-y-2">
             <li>Which challenges you are in, and which data source you use in a Points v2 challenge</li>
             <li>Your points, progress and rank</li>
-            <li>Your starting weight, latest weight and weight-loss percentage</li>
+            <li>Your starting weight, latest weight, weight goal (lose or gain) and the percentage you have lost or gained</li>
             <li>A challenge photo, if its Challenge Admin adds one. Anyone who has the link to the photo can open it</li>
           </ul>
 
@@ -130,7 +130,7 @@ const PrivacyPolicy = () => {
             We use your information to:
           </p>
           <ul className="list-disc pl-6 space-y-2">
-            <li><strong>Run challenges:</strong> Work out your points, rank and weight-loss percentage from your steps, workouts and weight.</li>
+            <li><strong>Run challenges:</strong> Work out your points, rank and weight-loss or weight-gain percentage from your steps, workouts and weight.</li>
             <li><strong>Show your progress:</strong> Show you your own steps, workout totals and weight history</li>
             <li><strong>Show leaderboards and chat:</strong> Show the other participants what is listed in Section 4.1</li>
             <li><strong>Send notifications:</strong> Tell you about chat messages, if you turned notifications on</li>
@@ -148,7 +148,7 @@ const PrivacyPolicy = () => {
             <li>Your name and profile picture</li>
             <li>Your steps for the day</li>
             <li>Your points and rank, and what you earned them for. In a Points v2 challenge, that includes points for Effort, strength sessions and active weeks</li>
-            <li>The percentage of weight you have lost. If you gained weight, it shows 0%</li>
+            <li>Your weight goal in a Points v2 challenge, and the percentage of weight you have lost or gained toward it. If your weight went the other way, it shows 0%</li>
             <li>That you have weighed in, but not the result</li>
             <li>Your chat messages, and the bot's messages about you</li>
           </ul>
@@ -242,7 +242,7 @@ const PrivacyPolicy = () => {
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>Weights you typed in, and data from your other sources. For some weights, we can't tell whether you typed them in. You choose whether to delete those too</li>
-            <li>Your final points, rank and weight-loss percentage in challenges that are over</li>
+            <li>Your final points, rank and weight-loss or weight-gain percentage in challenges that are over</li>
             <li>Your own chat messages, the bot's step updates that list everyone, and its messages that you weighed in, left or won</li>
             <li>Copies of the bot's messages on a private chat server that FitApp also runs</li>
             <li>Which data source you used in a Points v2 challenge, and your max heart rate if you typed one in</li>

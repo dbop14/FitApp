@@ -54,7 +54,7 @@ async function finalV2Fields(challenge, participant) {
   return {
     ...scoreFields(result),
     finalWeight: latestWeight ?? participant.lastWeight,
-    weightLossPercentage: weightLossPercentage(startingWeight, latestWeight),
+    weightLossPercentage: weightLossPercentage(startingWeight, latestWeight, participant.weightGoal),
   };
 }
 

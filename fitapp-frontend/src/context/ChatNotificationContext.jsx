@@ -87,7 +87,7 @@ export const ChatNotificationProvider = ({ children }) => {
           case 'weighInReminderCard':
             return 'Remember to weigh in!';
           case 'weightLossCard':
-            return `${userName} lost weight!`;
+            return `${userName} ${cardData.weightGoal === 'gain' ? 'gained' : 'lost'} weight!`;
           case 'welcomeCard':
             return `${userName} Joined ${challengeName}`;
           case 'startReminderCard':

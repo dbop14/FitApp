@@ -1,6 +1,6 @@
 # FitApp
 
-A fitness-challenge app where friends compete on steps, workouts and weight loss. This glossary fixes the words used for its concepts.
+A fitness-challenge app where friends compete on steps, workouts and reaching a weight goal. This glossary fixes the words used for its concepts.
 
 ## Language
 
@@ -53,7 +53,7 @@ The set of rules a Challenge uses to award points: Classic or Points v2.
 The original Scoring Mode: one point for each day the Step Goal is reached, plus Weight-loss Points. Its rules are frozen.
 
 **Points v2**:
-The current Scoring Mode and the default for new Challenges. It awards points for steps, reaching the Step Goal, Effort, strength sessions, weekly consistency and weight loss.
+The current Scoring Mode and the default for new Challenges. It awards points for steps, reaching the Step Goal, Effort, strength sessions, weekly consistency and progress toward a Weight Goal.
 
 **Step Goal**:
 The daily step count a Challenge asks every Participant to reach.
@@ -66,7 +66,14 @@ _Avoid_: Effort Points (for the raw number)
 The leaderboard points a Participant earns from Effort, up to a daily cap. 80 Effort earns 8 Effort Points.
 
 **Weight-loss Points**:
-Points earned from the percentage of Starting Weight lost, updated throughout the Challenge in both Scoring Modes. Points v2 measures to the newest Weigh-in, Classic to the newest Weight Reading; newest means by the day it was recorded for, not when it was entered.
+Classic's points for the percentage of Starting Weight lost, updated throughout the Challenge. Measured to the newest Weight Reading by the day it was recorded for, not when it was entered.
+_Avoid_: Using this for Points v2
+
+**Weight Points**:
+Points v2's points for Weight Progress, updated throughout the Challenge. Only so much Weight Progress counts per week, and less for gaining than for losing; the rest counts in later weeks if it lasts. Measured to the newest Weigh-in by the day it was recorded for, not when it was entered.
+
+**Points History**:
+A Participant's points in one Points v2 Challenge, split by the day they were earned and by type. It always adds up to their score.
 
 **Provisional Day**:
 A day in a Points v2 Challenge whose activity can still change as late data arrives.
@@ -97,10 +104,17 @@ _Avoid_: Check-in
 Any recorded weight, on any day. Only one recorded on the Weigh-in Day is a Weigh-in.
 
 **Starting Weight**:
-The weight from a Participant's first Weigh-in in a Challenge, used as the baseline for Weight-loss Points. Classic is looser and also accepts a Weight Reading from another day.
+The weight from a Participant's first Weigh-in in a Challenge, used as the baseline for Weight-loss Points and Weight Points. Classic is looser and also accepts a Weight Reading from another day.
+
+**Weight Goal**:
+What a Participant in a Points v2 Challenge aims for: to lose weight or to gain weight. Chosen on joining and fixed from then on, even if they leave and rejoin. Losing is the default, other Participants can see it, and Classic has none.
+_Avoid_: Lean mass goal (FitApp can't tell muscle from fat)
+
+**Weight Progress**:
+In Points v2, the percentage of Starting Weight a Participant has moved toward their Weight Goal. It never goes below 0, and with the Weight Goal it is all other Participants see of someone's weight.
 
 **Weight-loss Percentage**:
-The share of Starting Weight a Participant has lost, measured to the same weight as their Weight-loss Points. It never goes below 0, and it is all other Participants see of someone's weight.
+Classic's version of Weight Progress: the percentage of Starting Weight lost, never below 0.
 
 ### Health data
 

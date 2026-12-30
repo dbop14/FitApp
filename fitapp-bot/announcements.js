@@ -214,15 +214,17 @@ function dueBonusCards(challenges, { posted, now, timeZone, leaderboards }) {
   })), posted);
 }
 
-// The Weight-loss Percentage, rounded to one decimal like the backend does in
-// services/scoring/weightLoss.js. Null without both weights.
-function weightLossPercentage(startingWeight, weight) {
+// The percentage lost, or gained for someone whose Weight Goal is to gain. Rounded to one
+// decimal like the backend does in services/scoring/weightLoss.js. Null without both weights.
+function weightLossPercentage(startingWeight, weight, gaining) {
   if (!(startingWeight > 0 && weight > 0)) return null;
-  return Math.round(Math.max(0, ((startingWeight - weight) / startingWeight) * 100) * 10) / 10;
+  const lost = ((startingWeight - weight) / startingWeight) * 100;
+  return Math.round(Math.max(0, gaining ? -lost : lost) * 10) / 10;
 }
 
 // The day after a Weigh-in Day, for Participants whose Weigh-in that day was at least
-// 0.1% below their Starting Weight. The card must hold no weight, only the percentage
+// 0.1% from their Starting Weight toward their Weight Goal. Classic has no Weight Goal,
+// so there it is always below. The card must hold no weight, only the percentage
 // (docs/adr/0004). `yesterdaysWeights` maps a userId to the weight recorded
 // for yesterday. None after the last day, also not for a Weigh-in on it.
 function dueWeightLossCards(challenges, { posted, now, timeZone, participants, users, yesterdaysWeights }) {
@@ -230,13 +232,14 @@ function dueWeightLossCards(challenges, { posted, now, timeZone, participants, u
   const yesterday = addDays(today, -1);
   const weighedIn = activeOn(challenges, today).filter((c) => isActiveOn(c, yesterday) && isWeighInDay(c, yesterday));
   return notPosted(eachParticipant(weighedIn, { participants, users }).flatMap(({ challenge, participant, user, name }) => {
-    const lost = weightLossPercentage(participant.startingWeight, yesterdaysWeights.get(participant.userId));
-    if (!lost) return [];
+    const gaining = challenge.scoringMode === 'v2' && participant.weightGoal === 'gain';
+    const percentage = weightLossPercentage(participant.startingWeight, yesterdaysWeights.get(participant.userId), gaining);
+    if (!percentage) return [];
     return announcement(challenge, {
       key: keys.weightLoss(idOf(challenge), participant.userId, yesterday),
       messageType: 'weightLossCard',
-      message: `Congratulations ${name}! You've lost ${lost.toFixed(1)}% of your starting weight since the start of the challenge. That's amazing progress - keep up the great work!`,
-      cardData: { userName: name, weightLossPercentage: lost },
+      message: `Congratulations ${name}! You've ${gaining ? 'gained' : 'lost'} ${percentage.toFixed(1)}% of your starting weight since the start of the challenge. That's amazing progress - keep up the great work!`,
+      cardData: { userName: name, weightLossPercentage: percentage, ...(gaining && { weightGoal: 'gain' }) },
       ...personal(participant, user),
     });
   }), posted);
@@ -270,7 +273,7 @@ function awaitingWinner(challenges, { posted, since, now, timeZone }) {
 
 const BREAKDOWN_LABELS = {
   classic: { steps: 'Step Goal Points', weightLoss: 'Weight Loss Points' },
-  v2: { steps: 'Steps', goalBonus: 'Daily goal bonus', effort: 'Effort Points', strength: 'Strength', weekly: 'Weekly bonus', weightLoss: 'Weight loss' },
+  v2: { steps: 'Steps', goalBonus: 'Daily goal bonus', effort: 'Effort Points', strength: 'Strength', weekly: 'Weekly bonus', weightLoss: 'Weight' },
 };
 
 function winnerAnnouncement(challenge, result) {

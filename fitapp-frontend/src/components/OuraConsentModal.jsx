@@ -24,7 +24,7 @@ const OuraConsentModal = ({ onClose, onAgree, isLoading }) => (
         <p className="font-semibold">Everyone in your challenges, also ones you join later, will see:</p>
         <ul className="mt-1 list-disc space-y-1 pl-5 text-ink-muted">
           <li>Your steps</li>
-          <li>Your weight-loss percentage, never your weight</li>
+          <li>Your weight-loss percentage, or your weight-gain percentage if you choose to gain weight, never your weight</li>
           <li>Your points and rank</li>
         </ul>
         <p className="mt-1 text-ink-muted">They see these on the leaderboard and in the challenge chat.</p>

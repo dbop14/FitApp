@@ -33,6 +33,7 @@ function buildConfig(challenge, participant, asOf) {
     startDate: String(challenge.startDate).slice(0, 10),
     endDate: challenge.endDate ? String(challenge.endDate).slice(0, 10) : null,
     startingWeight: participant.startingWeight || null,
+    weightGoal: participant.weightGoal,
     asOf: asOf.toISOString(),
   };
 }
@@ -57,14 +58,19 @@ function historyToEngineInput(history, challenge) {
   return { days, weighIns };
 }
 
-async function scoreParticipant(challenge, participant, asOf = new Date()) {
+// What the engine scores a Participant from.
+async function engineInput(challenge, participant, asOf) {
   const config = buildConfig(challenge, participant, asOf);
   const start = startOfDay(config.startDate);
   const end = config.endDate ? startOfDay(config.endDate) : asOf;
   const history = await FitnessHistory.find({ userId: participant.userId, date: { $gte: start, $lte: end } })
     .sort({ date: 1 })
     .lean();
-  const { days, weighIns } = historyToEngineInput(history, challenge);
+  return { ...historyToEngineInput(history, challenge), config };
+}
+
+async function scoreParticipant(challenge, participant, asOf = new Date()) {
+  const { days, weighIns, config } = await engineInput(challenge, participant, asOf);
   return scoreChallengeV2(days, weighIns, config);
 }
 
@@ -143,6 +149,7 @@ async function finalizeV2Days(challenges, { asOf = new Date() } = {}) {
 
 module.exports = {
   isV2,
+  engineInput,
   scoreParticipant,
   scoreFields,
   recountV2Participant,

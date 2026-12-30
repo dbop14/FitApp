@@ -51,10 +51,13 @@ module.exports = Object.freeze({
   ACTIVE_DAY_STEPS: 6000,
   ACTIVE_DAY_EFFORT: 20,
 
-  // Weight loss: round(WEIGHT_POINTS_PER_PCT * countedPct), where
-  // countedPct = min(actualPctLost, WEIGHT_MAX_PCT_PER_WEEK * ceil(daysElapsed / 7)).
+  // Weight Points: round(WEIGHT_POINTS_PER_PCT * countedPct), where
+  // countedPct = min(Weight Progress, max per week * ceil(daysElapsed / 7)).
+  // The max per week depends on the Weight Goal. It is lower for gaining, because a
+  // healthy gain is slower than a healthy loss, and a gain is easier to fake.
   WEIGHT_POINTS_PER_PCT: 20,
   WEIGHT_MAX_PCT_PER_WEEK: 0.75,
+  WEIGHT_GAIN_MAX_PCT_PER_WEEK: 0.5,
 
   // A day's points are provisional until this long after the day ends.
   FINALIZE_AFTER_HOURS: 48,
