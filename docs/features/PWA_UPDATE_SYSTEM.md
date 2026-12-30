@@ -15,6 +15,10 @@ Every build, and every start of the dev server, gets its own version (`vite-plug
 - It waits while a dialog is open, or a text field is focused or has text in it, and looks again every 15 seconds.
 - It reloads at most once for each new version, so it can't loop.
 
+## When the app can't load
+
+If the server restarts while the app is loading, some of its code is missing and nothing is drawn. `appUpdate.js` is part of that code, so a small script inside `index.html` handles this. If the app hasn't started 2 seconds after the page loads, it shows a message with a "Try again" button, waits until `/version.json` answers, clears the saved files and reloads. It waits longer after each failed try, up to a minute.
+
 ## What may be cached
 
 | File | Rule |
