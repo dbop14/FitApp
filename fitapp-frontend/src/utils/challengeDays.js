@@ -12,6 +12,18 @@ export const isChallengeOver = (challenge) => {
   return Boolean(lastDay) && today() > lastDay
 }
 
+// The Challenge to show when the User hasn't opened one yet: the active one that ends
+// last, or has no end date. The Dashboard picks the same way.
+export const defaultChallenge = (challenges = []) => (
+  challenges
+    .filter((c) => c && !c._deleted && !isChallengeOver(c))
+    .sort((a, b) => {
+      if (!a.endDate !== !b.endDate) return a.endDate ? 1 : -1
+      const byEnd = a.endDate ? new Date(b.endDate) - new Date(a.endDate) : 0
+      return byEnd || a._id.localeCompare(b._id)
+    })[0] || null
+)
+
 // Rankings can still change until the backend has frozen the Official Result.
 export const rankingsTitle = (challenge) => (
   challenge?.officialResultAt ? 'Final rankings' : 'Rankings so far (not final yet)'
