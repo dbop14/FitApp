@@ -2,9 +2,11 @@ import React, { useState, useEffect, useContext, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { UserContext } from '../context/UserContext'
 import { useChallenge } from '../context/ChallengeContext'
+import { useChallenges } from '../hooks/useChallenges'
 import { fetchWithAuth, getApiUrl } from '../utils/apiService'
 import PageHeader from '../components/ui/PageHeader'
 import { OURA_DAY_NOTE } from '../utils/dataSources'
+import { defaultChallenge } from '../utils/challengeDays'
 import Icon from '../components/ui/Icon'
 import BarChart from '../components/ui/BarChart'
 
@@ -23,7 +25,13 @@ import BarChart from '../components/ui/BarChart'
 const StepsHistory = () => {
   const navigate = useNavigate()
   const { user } = useContext(UserContext)
-  const { challenge: activeChallenge } = useChallenge()
+  const { challenge: openedChallenge } = useChallenge()
+  const { data: challenges, isLoading: challengesLoading } = useChallenges()
+  // The opened Challenge is only known once the User has opened one on this device, and its
+  // saved copy can be out of date, so prefer the backend's list.
+  const activeChallenge = openedChallenge
+    ? challenges?.find((c) => c._id === openedChallenge._id) || openedChallenge
+    : defaultChallenge(challenges)
   
   const [viewMode, setViewMode] = useState('W') // 'W' for week, 'M' for month
   const [historyData, setHistoryData] = useState([])
@@ -516,7 +524,7 @@ const StepsHistory = () => {
       <PageHeader title="Steps history" back />
 
       <div className="page">
-        {loading && !hasEverBeenReadyRef.current ? (
+        {(loading && !hasEverBeenReadyRef.current) || (challengesLoading && !activeChallenge) ? (
           <div className="grid gap-4 lg:grid-cols-3" aria-busy="true">
             <div className="skeleton h-40" />
             <div className="skeleton h-40 lg:col-span-2" />
