@@ -40,7 +40,7 @@ const PrivacyPolicy = () => {
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li><strong>Steps:</strong> Your step count</li>
-            <li><strong>Workouts:</strong> Totals for the day: your Effort, minutes of moderate and vigorous activity, and number of strength sessions. We read the details of each workout to work these out, but don't store them. Oura workouts are not used yet (see below)</li>
+            <li><strong>Workouts:</strong> Totals for the day: your Effort, minutes of moderate and vigorous activity, and number of strength sessions. We read the details of each workout to work these out, but don't store them.</li>
             <li><strong>Weight:</strong> The weight you typed in, or the one synced from your data source</li>
             <li><strong>Source:</strong> Where the steps, workouts and weight came from</li>
           </ul>
@@ -73,8 +73,8 @@ const PrivacyPolicy = () => {
           <ul className="list-disc pl-6 space-y-2 bg-surface-2 p-4 rounded-xl">
             <li><code className="rounded bg-surface-3 px-1.5 py-0.5">personal</code> - The weight in your Oura profile. Oura also sends details such as your age, sex and height, which we don't store</li>
             <li><code className="rounded bg-surface-3 px-1.5 py-0.5">daily</code> - Daily step counts. This permission also covers sleep and readiness, which we don't read</li>
-            <li><code className="rounded bg-surface-3 px-1.5 py-0.5">workout</code> - Workouts. For now, we only check that this permission works when you connect. We don't store your workouts or use them for points</li>
-            <li><code className="rounded bg-surface-3 px-1.5 py-0.5">heartrate</code> - Heart rate. For now, we only check that this permission works when you connect. We don't store your heart rate or use it for points</li>
+            <li><code className="rounded bg-surface-3 px-1.5 py-0.5">workout</code> - Workouts, to work out your Effort and strength sessions</li>
+            <li><code className="rounded bg-surface-3 px-1.5 py-0.5">heartrate</code> - Heart rate. We read it only during your workouts, to work out your Effort, and when you connect, to check that this permission works. We don't store the readings</li>
           </ul>
           <p className="mt-4">
             Before you connect Oura, we show you what other participants will see and ask you to agree. We store the date you agreed. Oura's day runs from 4am to 4am, so steps you take between midnight and 4am count for the day before.
@@ -130,7 +130,7 @@ const PrivacyPolicy = () => {
             We use your information to:
           </p>
           <ul className="list-disc pl-6 space-y-2">
-            <li><strong>Run challenges:</strong> Work out your points, rank and weight-loss or weight-gain percentage from your steps, workouts and weight. Data from Oura counts through your steps and weight only</li>
+            <li><strong>Run challenges:</strong> Work out your points, rank and weight-loss or weight-gain percentage from your steps, workouts and weight.</li>
             <li><strong>Show your progress:</strong> Show you your own steps, workout totals and weight history</li>
             <li><strong>Show leaderboards and chat:</strong> Show the other participants what is listed in Section 4.1</li>
             <li><strong>Send notifications:</strong> Tell you about chat messages, if you turned notifications on</li>

@@ -246,7 +246,7 @@ test('a failed reconnect leaves a working Oura connection alone', async () => {
   assert.deepEqual([u.dataSource, u.ouraAccessToken, u.ouraRefreshToken], ['oura', 'ou-access', 'ou-refresh']);
 });
 
-test('nothing Oura says about the person is stored except their steps and weight', async () => {
+test('nothing Oura says about the person is stored except their steps, workout totals and weight', async () => {
   await user();
   oura.personal = { id: 'person-id', age: 94310, weight: 81.5, height: 9.8213, biological_sex: 'x-sex', email: 'someone@example.com' };
   await connect();
@@ -273,7 +273,7 @@ test('a day Oura doesn\'t return is missing, a day with 0 steps is 0, and the la
   assert.deepEqual(Object.entries(days).map(([d, r]) => [d, r.steps]).sort(), [['2026-11-07', 9000], ['2026-11-08', null], ['2026-11-09', 0], ['2026-11-10', 4100]]);
   assert.equal(days['2026-11-08'].stepsSource, undefined);
   assert.equal(oura.of('daily_activity').length, 2, 'followed next_token');
-  assert.ok(oura.calls.every((c) => ['daily_activity', 'personal_info'].includes(c.name)), 'reads nothing it doesn\'t store');
+  assert.ok(oura.calls.every((c) => ['daily_activity', 'personal_info', 'workout'].includes(c.name)), 'reads nothing it doesn\'t need');
 });
 
 test('Oura\'s day stands: steps after midnight stay on the day before', async () => {
@@ -317,41 +317,40 @@ test('both scheduled syncs include Oura, and its steps count in a Classic and a 
   assert.equal(await points('classic'), 2);
 });
 
-// --- activity: Oura reports none until #50 --------------------------------------------
+// --- activity and other sources (scoring workouts: oura-workouts.test.js) --------------
 
 const ACTIVITY = { effortPoints: 40, moderateMinutes: 10, vigorousMinutes: 15, strengthSessions: 1 };
 const NO_ACTIVITY = { effortPoints: undefined, moderateMinutes: undefined, vigorousMinutes: undefined, strengthSessions: undefined };
 const activity = (row) => Object.fromEntries(Object.keys(ACTIVITY).map((f) => [f, row[f]]));
 const seedDay = (n, fields) => FitnessHistory.create({ userId: 'u1', date: new Date(`${daysAgo(n)}T00:00:00`), ...fields });
 
-test('connecting and syncing Oura replace another source\'s steps on open days, never its activity', async () => {
+const OURA_STRENGTH = { effortPoints: 0, moderateMinutes: 0, vigorousMinutes: 0, strengthSessions: 1 };
+const strengthOn = (ymd) => ({ activity: 'strengthTraining', source: 'confirmed', intensity: 'moderate', start_datetime: `${ymd}T12:00:00-05:00`, end_datetime: `${ymd}T12:30:00-05:00` });
+
+test('connecting Oura replaces another source\'s activity on open days, and its steps where Oura has some', async () => {
   await user({ dataSource: 'whoop', whoopRefreshToken: 'w' });
   await seedDay(1, { steps: 7000, stepsSource: 'whoop', activitySource: 'whoop', ...ACTIVITY });
-  await seedDay(2, { steps: 7000, source: 'whoop', ...ACTIVITY }); // from before each part had its own origin
-  await seedDay(3, { steps: 7000, stepsSource: 'whoop', activitySource: 'whoop', ...ACTIVITY }); // Oura has nothing for it
-  oura.days = { [today()]: 100, [daysAgo(1)]: 9000, [daysAgo(2)]: 9000 };
+  await seedDay(2, { steps: 7000, stepsSource: 'whoop', activitySource: 'whoop', ...ACTIVITY }); // Oura has no steps for it
+  await seedDay(3, { steps: 7000, stepsSource: 'whoop', activitySource: 'whoop', finalized: true, ...ACTIVITY });
+  oura.days = { [daysAgo(1)]: 9000, [daysAgo(3)]: 9000 };
+  oura.workouts = [strengthOn(daysAgo(1)), strengthOn(daysAgo(2)), strengthOn(daysAgo(3))];
   assert.equal((await connect()).oura, 'connected');
   await syncsDone();
-  const check = async () => {
-    const days = await history();
-    for (const [n, steps, source] of [[1, 9000, 'oura'], [2, 9000, 'oura'], [3, 7000, 'whoop']]) {
-      const day = days[daysAgo(n)];
-      assert.deepEqual([day.steps, day.stepsSource, day.activitySource], [steps, source, 'whoop'], `${n} days ago`);
-      assert.deepEqual(activity(day), ACTIVITY);
-    }
-    assert.deepEqual(activity(days[today()]), NO_ACTIVITY, 'unknown, not 0');
-    assert.equal(days[today()].activitySource, undefined);
-  };
-  await check();
-  await health.syncHealthHistory(await stored(), { days: 4 });
-  await check();
+  const days = await history();
+  for (const [n, steps, stepsSource, activitySource, expected] of [
+    [1, 9000, 'oura', 'oura', OURA_STRENGTH], [2, 7000, 'whoop', 'oura', OURA_STRENGTH], [3, 7000, 'whoop', 'whoop', ACTIVITY],
+  ]) {
+    const day = days[daysAgo(n)];
+    assert.deepEqual([day.steps, day.stepsSource, day.activitySource], [steps, stepsSource, activitySource], `${n} days ago`);
+    assert.deepEqual(activity(day), expected, `${n} days ago`);
+  }
 });
 
 for (const gone of ['whoop', 'oura']) {
-  test(`after moving to Oura, deleting ${gone} data takes only ${gone === 'oura' ? 'the steps' : 'the activity'} of a shared day`, async () => {
+  test(`after moving to Oura, deleting ${gone} data takes only ${gone === 'oura' ? 'the activity' : 'the steps'} of a shared day`, async () => {
     await user({ dataSource: 'whoop', whoopRefreshToken: 'w' });
     await seedDay(1, { steps: 7000, stepsSource: 'whoop', activitySource: 'whoop', ...ACTIVITY });
-    oura.days = { [daysAgo(1)]: 9000 };
+    oura.workouts = [strengthOn(daysAgo(1))]; // no steps
     oura.personal = { id: 'made-up', weight: null };
     await connect();
     await syncsDone();
@@ -359,11 +358,11 @@ for (const gone of ['whoop', 'oura']) {
     assert.equal((await call('DELETE', `/api/source-data/${gone}`)).status, 200);
     const day = (await history())[daysAgo(1)];
     if (gone === 'oura') {
-      assert.deepEqual([day.steps, day.stepsSource, day.activitySource], [null, undefined, 'whoop']);
-      assert.deepEqual(activity(day), ACTIVITY);
-    } else {
-      assert.deepEqual([day.steps, day.stepsSource, day.activitySource], [9000, 'oura', undefined]);
+      assert.deepEqual([day.steps, day.stepsSource, day.activitySource], [7000, 'whoop', undefined]);
       assert.deepEqual(activity(day), NO_ACTIVITY);
+    } else {
+      assert.deepEqual([day.steps, day.stepsSource, day.activitySource], [null, undefined, 'oura']);
+      assert.deepEqual(activity(day), OURA_STRENGTH);
     }
   });
 }

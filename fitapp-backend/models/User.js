@@ -48,7 +48,7 @@ const UserSchema = new mongoose.Schema({
   googleHealthTokenExpiry: Number,
   googleHealthConnectedAt: Date,
   googleHealthLastError: String, // e.g. 'invalid_grant' when the user must reconnect
-  maxHeartRate: Number, // Effort Points fallback; unset means config DEFAULT_MAX_HR
+  maxHeartRate: Number, // for Effort from heart-rate samples; unset means config DEFAULT_MAX_HR
   // WHOOP (dataSource 'whoop'). Refresh tokens rotate on every refresh.
   whoopAccessToken: connectionToken,
   whoopRefreshToken: connectionToken,

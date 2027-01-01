@@ -41,10 +41,9 @@ const ReconnectBanner = () => {
     'google-fit': status.googleFitDeleted
       ? `You deleted your Google Fit data, so your steps are not syncing. Connect ${choices} to sync them again.`
       : `Google Fit shuts down at the end of 2026. Switch to ${choices} to keep your steps syncing.`,
-    // Not workouts while Oura is a choice: FitApp doesn't take those from Oura (#50).
-    none: `Connect ${choices} to start syncing your steps${status.ouraEnabled ? '' : ' and workouts'}.`,
+    none: `Connect ${choices} to start syncing your steps and workouts.`,
     whoop: 'Your WHOOP connection stopped working. Reconnect to keep your steps syncing.',
-    oura: 'Your Oura connection stopped working. Reconnect to keep your steps and weight syncing.',
+    oura: 'Your Oura connection stopped working. Reconnect to keep your steps, workouts and weight syncing.',
   }
   const message = status.ouraMembershipLapsed ? OURA_MEMBERSHIP_NOTE : MESSAGES[status.dataSource] || 'Your Google Health connection stopped working. Reconnect to keep your steps syncing.'
   const buttonLabel = status.ouraMembershipLapsed ? 'See details' : status.dataSource === 'none' ? 'Connect' : status.dataSource === 'google-fit' ? 'Switch' : 'Reconnect'

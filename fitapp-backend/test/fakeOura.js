@@ -7,11 +7,13 @@ const realFetch = global.fetch;
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 //   days     { 'YYYY-MM-DD': steps }
+//   workouts [{ activity, source, intensity, start_datetime, end_datetime }]; `day` is worked out
+//   heartRate [{ timestamp, bpm }]
 //   personal the personal_info answer
 //   answers  { 'daily_activity' | 'personal_info' | 'token' | ...: (request) => Response | undefined } to override one
-function fakeOura({ days = {}, personal = { id: 'made-up', age: 40, weight: 80, height: 1.8 }, answers = {}, pageSize = 100, delayMs = 0 } = {}) {
+function fakeOura({ days = {}, workouts = [], heartRate = [], personal = { id: 'made-up', age: 40, weight: 80, height: 1.8 }, answers = {}, pageSize = 100, delayMs = 0 } = {}) {
   const oura = {
-    days, personal, answers, calls: [], problems: [],
+    days, workouts, heartRate, personal, answers, calls: [], problems: [],
     refreshTokens: new Set(['ou-refresh']),
     accessTokens: new Set(['ou-access']),
     codes: new Set(['good-code']),
@@ -44,7 +46,19 @@ function fakeOura({ days = {}, personal = { id: 'made-up', age: 40, weight: 80, 
     const next = from + pageSize < found.length ? String(from + pageSize) : null;
     return json(200, { data: found.slice(from, from + pageSize).map((day) => ({ day, steps: oura.days[day] })), next_token: next });
   }
-  const routes = { daily_activity: dailyActivity, personal_info: () => json(200, oura.personal), workout: () => json(200, { data: [], next_token: null }), heartrate: () => json(200, { data: [], next_token: null }) };
+  // Oura files a workout under its own day, which runs from 4am to 4am.
+  const ouraDay = (start) => new Date(Date.parse(`${start.slice(0, 19)}Z`) - 4 * 3600e3).toISOString().slice(0, 10);
+  function workout({ url }) {
+    const [start, end] = [url.searchParams.get('start_date'), url.searchParams.get('end_date')];
+    const data = oura.workouts.map((w) => ({ id: 'made-up', day: ouraDay(w.start_datetime), ...w })).filter((w) => w.day >= start && w.day < end);
+    return json(200, { data, next_token: null });
+  }
+  function heartrate({ url }) {
+    const [start, end] = ['start_datetime', 'end_datetime'].map((k) => Date.parse(url.searchParams.get(k)));
+    if (!(start < end)) return json(400, { detail: 'Bad range' });
+    return json(200, { data: oura.heartRate.filter((h) => Date.parse(h.timestamp) >= start && Date.parse(h.timestamp) < end), next_token: null });
+  }
+  const routes = { daily_activity: dailyActivity, personal_info: () => json(200, oura.personal), workout, heartrate };
 
   global.fetch = async (input, opts = {}) => {
     const url = new URL(String(input));

@@ -82,7 +82,7 @@ const TermsOfService = () => {
           </p>
           <ul className="list-disc pl-6 space-y-2">
             <li>Read your step counts</li>
-            <li>Read your workouts and heart rate. From Oura, FitApp doesn't use these for points yet</li>
+            <li>Read your workouts and heart rate</li>
             <li>Read your weight. From WHOOP and Oura, this is the weight in your profile</li>
             <li>Store and process this data to provide our Service</li>
           </ul>
