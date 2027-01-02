@@ -29,7 +29,7 @@ Before changing anything, know that:
 - **Google Fit and Fitbit are Legacy Sources.** Do no new work on them, except letting Users delete the data they left behind ([#46](https://github.com/dbop14/FitApp/issues/46)). Google Health, WHOOP and Oura are the current Data Sources.
 - **Days are calendar days in `APP_TIMEZONE`** (America/New_York by default), not UTC. The one exception is Oura's daily steps: Oura's day runs from 4am to 4am and can't be split at midnight, so use its total for the day Oura gives it.
 - **The glossary and ADRs describe the intended design.** Where the code differs, check GitHub Issues before assuming either is wrong.
-- **Dev and production run in Docker on ZimaOS, managed by CasaOS**, whatever older docs say about Synology. CasaOS starts them from its own compose files, not from `development/` or `production/` here, so a new environment variable must also be added in CasaOS.
+- **Dev and production run in Docker on ZimaOS, managed by CasaOS**, whatever older docs say about Synology. CasaOS starts them from its own compose files, not from `development/` or `production/` here, so a new environment variable must also be added there. For production, edit that file and deploy as in "Updating Production" in `production/README.md`: saving in CasaOS fails and can leave containers stopped.
 - **Dev runs from its own checkout on the Synology**, not from yours. After switching its branch, restart the dev backend and frontend: they don't reliably notice changed files.
 - **Hostnames, ports and tunnels are fixed.** Read `docs/AI_CONFIGURATION_REFERENCE.md` before touching them.
 

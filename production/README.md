@@ -64,24 +64,87 @@ The deployment script:
 
 ## Updating Production
 
-When you want to deploy updates:
+Production runs on the ZimaOS server as the CasaOS app `fitapp-prod`. Update it over SSH as below, not with `deploy.sh` or the CasaOS page.
 
-1. **Merge your pull request into `main` on GitHub** (see [DEVELOPMENT_WORKFLOW.md](../docs/DEVELOPMENT_WORKFLOW.md)). Production builds from GitHub, so there is nothing to push by hand.
+> **Don't save changes to `fitapp-prod` in CasaOS, or run `casaos-cli app-management apply` on it.** CasaOS first tries to download every image, but FitApp's images exist only on the server. The download fails and CasaOS puts the old settings back. On the way it can recreate other containers, the database included, and leave them stopped.
 
-2. **Update environment variables (if needed):**
-   - Edit `.env` file in the `production/` directory
-   - Update `GOOGLE_CLIENT_ID` if OAuth client changed
-   - Update any other changed variables
+### Deploy new code
 
-3. **Deploy:**
+1. Merge the pull request into `main`. The images are built from GitHub, not from your checkout.
+2. On the server, build the images. The app keeps running. `COMMIT` is the full ID of the commit on `main`. With a branch name, Docker could reuse an old build.
+
    ```bash
-   cd production
-   ./deploy.ps1  # or ./deploy.sh
+   COMMIT=<full commit ID>
+   SHORT=$(echo $COMMIT | cut -c1-7)
+   CLIENT_ID=$(docker image inspect fitapp-prod-frontend:latest --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^VITE_GOOGLE_CLIENT_ID=//p')
+
+   for s in backend frontend bot; do
+     docker build -f Dockerfile.$s -t fitapp-prod-$s:main-$SHORT \
+       --build-arg GIT_BRANCH=$COMMIT \
+       --build-arg VITE_GOOGLE_CLIENT_ID="$CLIENT_ID" \
+       --build-arg VITE_API_URL=https://fitappbackend.herringm.com \
+       --build-arg VITE_MATRIX_URL=http://synapse:8008 \
+       "https://github.com/dbop14/FitApp.git#$COMMIT:production" || break
+   done
    ```
 
-This will rebuild images with the latest code from `main` branch.
+   Only the frontend uses the `VITE_` values, so Docker may warn about them for the others. Go on only if all three builds succeed.
+3. If backups are on, make one: `docker exec fitapp-prod-backup backup run`.
+4. Keep the current images for a rollback, then switch:
 
-**Note:** The backend CORS configuration includes production domains (`https://fitapp.herringm.com`, `https://fitappbackend.herringm.com`) and will be included automatically when you rebuild from the latest `main` branch.
+   ```bash
+   for s in backend frontend bot; do
+     docker tag fitapp-prod-$s:latest fitapp-prod-$s:before-$SHORT
+     docker tag fitapp-prod-$s:main-$SHORT fitapp-prod-$s:latest
+   done
+   sudo docker compose -p fitapp-prod -f /var/lib/casaos/apps/fitapp-prod/docker-compose.yml \
+     up -d --no-deps --no-build --pull never backend frontend fitness-bot
+   ```
+
+   `--no-deps` leaves the databases and Synapse alone. Name only the services whose code changed, if you like: the bot is called `fitness-bot` here.
+5. [Check that it works](#check-an-update).
+
+**If recreating the bot fails with `invalid IP address in add-host`:** CasaOS has garbled a line in its compose file. Under `fitness-bot` and `extra_hosts`, change `host.docker.internal=host-gateway:` to `host.docker.internal:host-gateway`, as described in [Change a setting](#change-a-setting), and run the last command again.
+
+### Change a setting
+
+This is also how to add an environment variable. CasaOS's compose file holds the values themselves, secrets included, and only root can read it. Don't paste it anywhere.
+
+```bash
+FILE=/var/lib/casaos/apps/fitapp-prod/docker-compose.yml
+sudo cp -p $FILE $FILE.before-change
+sudo nano $FILE
+sudo docker compose -p fitapp-prod -f $FILE config -q && echo OK    # only checks the file
+sudo docker compose -p fitapp-prod -f $FILE up -d --no-deps --no-build --pull never backend
+```
+
+Name the service you changed instead of `backend`. Then [check that it works](#check-an-update) and delete the copy, because it holds secrets too: `sudo rm $FILE.before-change`.
+
+`VITE_` values are built into the frontend, so changing one means building that image again.
+
+### Check an update
+
+```bash
+docker ps -a --filter name=fitapp-prod --format '{{.Names}}  {{.Status}}'    # all are Up, none Created or Exited
+curl https://fitappbackend.herringm.com/api/health
+docker logs --tail 50 fitapp-prod-backend
+```
+
+Then open the app. If a container is `Created` or `Exited`, start it with `docker start <name>`, the database first.
+
+### Roll back
+
+`SHORT` is the version you are leaving:
+
+```bash
+for s in backend frontend bot; do docker tag fitapp-prod-$s:before-$SHORT fitapp-prod-$s:latest; done
+```
+
+Then run the `up` command from step 4 again. This doesn't undo changes to the database: check the pull request for those.
+
+### Synapse
+
+Synapse is pinned to `matrixdotorg/synapse:v1.164.2` in CasaOS's compose file. With `latest`, recreating the container could upgrade it unasked, and an upgrade can change its database in ways an older version can't read. To upgrade, make a backup and read [Synapse's upgrade notes](https://element-hq.github.io/synapse/latest/upgrade.html) first.
 
 ## Ports
 
@@ -164,12 +227,7 @@ docker-compose restart backend
 
 ### Rebuild After Code Changes
 
-After merging to `main` on GitHub:
-
-```bash
-docker-compose build --no-cache
-docker-compose up -d
-```
+See [Updating Production](#updating-production).
 
 ## Differences from Development
 

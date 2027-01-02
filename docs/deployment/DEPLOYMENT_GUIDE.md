@@ -2,6 +2,8 @@
 
 This guide will help you deploy both production and development environments on your Synology NAS.
 
+> **Production now runs on ZimaOS.** To update it, follow [Updating Production](../../production/README.md#updating-production), not this guide.
+
 ## Prerequisites
 
 ✅ Both `.env` files are configured
@@ -201,9 +203,6 @@ docker-compose logs -f
 
 # Restart
 docker-compose restart
-
-# Rebuild (after code changes)
-./deploy.sh
 ```
 
 ### Development
