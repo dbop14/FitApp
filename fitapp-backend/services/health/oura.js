@@ -117,7 +117,7 @@ async function getWorkouts(user, startYmd, endYmd, config = SCORING_V2) {
     const minutes = (Date.parse(end) - Date.parse(start)) / 60000;
     const category = ouraActivityCategory(w.activity);
     const samples = category !== 'excluded' && minutes >= config.MIN_WORKOUT_MINUTES ? await getHeartRate(user, start, end) : [];
-    const zones = zoneMinutesFromSamples(samples, start, end, maxHr, config);
+    const zones = zoneMinutesFromSamples(samples, start, end, maxHr, config, { bridgeSeconds: config.OURA_HR_BRIDGE_SECONDS });
     const durationMinutes = Math.round(minutes);
     out.push({
       date,

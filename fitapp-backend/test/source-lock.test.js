@@ -426,3 +426,28 @@ test('sign-in asks only for name, email and picture; Fitbit connect is gone', as
   assert.equal(fitbit.status, 302);
   assert.match(fitbit.headers.get('location'), /data-source-settings\?error=Fitbit/);
 });
+
+// --- max heart rate ----------------------------------------------------------------
+
+test('a max heart rate can be set once during a v2 challenge, then not changed until its result', async () => {
+  await User.create({ googleId: 'u1', name: 'A', dataSource: 'google-health', oauthType: 'google', googleHealthRefreshToken: 'r' });
+  const put = async (maxHeartRate) => (await fetch(`${app.base}/api/user/max-heart-rate`, { method: 'PUT', headers: auth('u1'), body: JSON.stringify({ maxHeartRate }) })).status;
+  const lockedBy = async () => (await (await fetch(`${app.base}/api/user/datasource?googleId=u1`, { headers: auth('u1') })).json()).maxHeartRateLockedBy;
+  await join(await challenge('classic'), 'u1');
+  await join(await challenge('v2', { startOffset: 3 }), 'u1');
+  assert.deepEqual([await put(180), await put(175), await put(null)], [200, 200, 200], 'Classic and upcoming challenges don\'t fix it');
+
+  const running = await challenge('v2', { startOffset: 0, name: 'Running' });
+  const part = await join(running, 'u1');
+  assert.equal(await lockedBy(), null, 'nothing set yet');
+  assert.deepEqual([await put(170), await put(170), await put(150), await put(null)], [200, 200, 409, 409]);
+  assert.equal((await User.findOne({ googleId: 'u1' })).maxHeartRate, 170);
+  assert.equal(await lockedBy(), 'Running');
+
+  await sourceLock.keepLockAfterLeaving(part);
+  await ChallengeParticipant.deleteOne({ _id: part._id });
+  assert.equal(await put(150), 409, 'leaving doesn\'t end it');
+
+  await Challenge.updateOne({ _id: running._id }, { $set: { startDate: ymd(daysFromToday(-20)), endDate: ymd(daysFromToday(-5)) } });
+  assert.deepEqual([await lockedBy(), await put(150)], [null, 200]);
+});

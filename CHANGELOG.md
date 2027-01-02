@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased] - UI overhaul
 
 ### Added
+- Connecting a Data Source asks for the User's age, explains why, and saves 220 minus that age as their max heart rate.
+  The age itself stays on the device, and the question can be skipped. Once set, the max heart rate can't change
+  from the start of a Points v2 Challenge until its Official Result.
+- Oura: gaps of up to 5 minutes between heart-rate samples count towards Effort when the samples on both sides are
+  moderate or vigorous, at the lower of the two. Longer gaps still count for 60 seconds at most.
 - On dev, the app no longer flashes unstyled while it waits for its font from Google.
 - The app recovers by itself when it opens while the server is restarting, instead of staying on a white screen.
 - Optional nightly backups for production: one encrypted restic backup of both databases, uploaded photos and Synapse's

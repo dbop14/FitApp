@@ -3,7 +3,7 @@ import LegalLayout from '../components/LegalLayout'
 
 const PrivacyPolicy = () => {
   const currentYear = new Date().getFullYear()
-  const lastUpdated = 'December 29, 2026' // change it whenever this page changes
+  const lastUpdated = 'January 1, 2027' // change it whenever this page changes
 
   return (
     <LegalLayout title="Privacy Policy" lastUpdated={lastUpdated}>
@@ -45,7 +45,10 @@ const PrivacyPolicy = () => {
             <li><strong>Source:</strong> Where the steps, workouts and weight came from</li>
           </ul>
           <p className="mt-4">
-            We also keep the latest weight we saw in your WHOOP or Oura profile, your starting and latest weight in each challenge, and your max heart rate if you type one in.
+            We also keep the latest weight we saw in your WHOOP or Oura profile, your starting and latest weight in each challenge, and your max heart rate if you set one.
+          </p>
+          <p className="mt-4">
+            When you connect a data source, we ask your age to estimate your max heart rate, as 220 minus your age. We use the result to work out how hard your workouts were for you. You can skip this. Your age stays on your device, and we store only the max heart rate, although your age could be worked out from that estimate. Other participants don't see either.
           </p>
           <p className="mt-4">
             When you connect a data source, we import your last 30 days. After that, we sync when you use the app, and automatically every day while you are in a running challenge. We never read or store your sleep or recovery data.
@@ -245,7 +248,7 @@ const PrivacyPolicy = () => {
             <li>Your final points, rank and weight-loss or weight-gain percentage in challenges that are over</li>
             <li>Your own chat messages, the bot's step updates that list everyone, and its messages that you weighed in, left or won</li>
             <li>Copies of the bot's messages on a private chat server that FitApp also runs</li>
-            <li>Which data source you used in a Points v2 challenge, and your max heart rate if you typed one in</li>
+            <li>Which data source you used in a Points v2 challenge, and your max heart rate if you set one. You can clear it in Data Source Settings while a data source is connected and no Points v2 challenge you joined is under way</li>
             <li>Copies in backups and technical logs (see Section 6), and on your other devices until the app there loads your data again</li>
           </ul>
           <p className="mt-4">

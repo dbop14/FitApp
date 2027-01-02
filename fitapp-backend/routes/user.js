@@ -1068,7 +1068,7 @@ router.put('/datasource', async (req, res) => {
 
 // PUT /api/user/max-heart-rate { maxHeartRate } - the signed-in user's max HR,
 // used for Effort Points when a workout has no heart-rate zone breakdown.
-// null clears it (back to the default).
+// null clears it (back to the default). Once set, it can't change during a Points v2 challenge.
 router.put('/max-heart-rate', async (req, res) => {
   const SCORING_V2 = require('../config/scoringV2');
   const raw = req.body?.maxHeartRate;
@@ -1079,6 +1079,12 @@ router.put('/max-heart-rate', async (req, res) => {
   try {
     const user = await User.findOne({ googleId: req.user.googleId });
     if (!user) return res.status(404).json({ error: 'User not found' });
+    if (user.maxHeartRate && user.maxHeartRate !== value) {
+      const challengeName = await require('../services/health/sourceLock').maxHeartRateLockedBy(user.googleId);
+      if (challengeName) {
+        return res.status(409).json({ locked: true, error: `Your max heart rate can't change until the result of "${challengeName}" is official, 48 hours after its last day.` });
+      }
+    }
     user.maxHeartRate = value === null ? undefined : value;
     await user.save();
     res.json({ maxHeartRate: user.maxHeartRate || null, defaultMaxHeartRate: SCORING_V2.DEFAULT_MAX_HR });
@@ -1127,6 +1133,7 @@ router.get('/datasource', async (req, res) => {
       needsReconnect: health.needsReconnect(user),
       shouldSwitchSource: health.shouldSwitchSource(user),
       maxHeartRate: user.maxHeartRate || null,
+      maxHeartRateLockedBy: user.maxHeartRate ? await require('../services/health/sourceLock').maxHeartRateLockedBy(user.googleId) : null,
       defaultMaxHeartRate: require('../config/scoringV2').DEFAULT_MAX_HR
     });
   } catch (err) {

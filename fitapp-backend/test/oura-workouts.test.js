@@ -68,6 +68,27 @@ test('time without heart rate earns nothing, whatever Oura\'s label says', async
   assert.deepEqual(await day(), [11, 11, 0, 0]); // the last sample holds for 60 seconds at most
 });
 
+test('gaps of up to 5 minutes count when the heart rate is up on both sides, at the lower zone', async () => {
+  // One sample at each [minute, bpm] of a 30-minute workout -> [Effort, moderate, vigorous]
+  const cases = {
+    'both moderate': [[[0, 125], [5, 125]], [6, 6, 0]], // 5 bridged + 1 after the last sample
+    'both vigorous': [[[0, 150], [5, 150]], [12, 0, 6]],
+    'one of each': [[[0, 150], [5, 125]], [7, 5, 1]],
+    'easy afterwards': [[[0, 125], [5, 100]], [1, 1, 0]],
+    'easy before': [[[0, 100], [5, 125]], [1, 1, 0]],
+    'longer than 5 minutes': [[[0, 125], [6, 125]], [2, 2, 0]],
+  };
+  const u = await user();
+  for (const [name, [samples, expected]] of Object.entries(cases)) {
+    oura.workouts.length = 0;
+    oura.heartRate.length = 0;
+    const w = workout(30);
+    for (const [minute, bpm] of samples) w.heartRate(bpm, minute, minute + 1 / 6);
+    await sync(u);
+    assert.deepEqual((await day()).slice(0, 3), expected, name);
+  }
+});
+
 test('strength of 20 minutes or more counts without heart rate, unless entered by hand', async () => {
   const strength = (minutes, source, ymd) => workout(minutes, { activity: 'strengthTraining', source, from: `${ymd}T12:00:00` });
   strength(20, 'confirmed', '2026-11-08');
