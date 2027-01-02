@@ -47,21 +47,7 @@
 
 ## Updating Production
 
-When you want to deploy new code:
-
-1. **Merge your pull request into `main` on GitHub** (see [DEVELOPMENT_WORKFLOW.md](../docs/DEVELOPMENT_WORKFLOW.md)). Production builds from GitHub, so there is nothing to push by hand.
-
-2. **Update `.env` file if needed:**
-   - If OAuth client changed, update `GOOGLE_CLIENT_ID` in `.env`
-   - Set your Google OAuth client ID in the `.env` file
-
-3. **Deploy:**
-   ```bash
-   cd production
-   ./deploy.ps1  # or ./deploy.sh
-   ```
-
-**Note:** The backend CORS configuration includes production domains and will be included when you rebuild from the latest `main` branch.
+See [Updating Production](README.md#updating-production) in the README. Don't use `deploy.sh` or the CasaOS page for this.
 
 ## Access Points
 
