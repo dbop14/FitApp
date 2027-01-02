@@ -493,8 +493,9 @@
   }
 
   /* Forms */
+  /* Keep the text at 16px or larger: iPhones zoom the page in when a smaller field is focused. */
   .input {
-    @apply block w-full rounded-xl border border-line-strong bg-surface px-3 py-2.5 text-sm text-ink placeholder:text-ink-subtle focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30;
+    @apply block w-full rounded-xl border border-line-strong bg-surface px-3 py-2.5 text-base text-ink placeholder:text-ink-subtle focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30;
   }
   .label {
     @apply mb-1.5 block text-sm font-medium text-ink;
