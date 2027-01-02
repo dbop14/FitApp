@@ -65,6 +65,9 @@ _Avoid_: Effort Points (for the raw number)
 **Effort Points**:
 The leaderboard points a Participant earns from Effort, up to a daily cap. 80 Effort earns 8 Effort Points.
 
+**Max Heart Rate**:
+The User's highest heart rate, estimated as 220 minus their age or typed in. Points v2 uses it to work out Effort when a Data Source gives no heart-rate zones. Once set, it can't change from the start of a Points v2 Challenge until its Official Result.
+
 **Weight-loss Points**:
 Classic's points for the percentage of Starting Weight lost, updated throughout the Challenge. Measured to the newest Weight Reading by the day it was recorded for, not when it was entered.
 _Avoid_: Using this for Points v2

@@ -15,7 +15,7 @@ const SourceLock = require('../../models/SourceLock');
 const User = require('../../models/User');
 const { getHealthSourceName, todayYmd, SELECTABLE_SOURCES } = require('./index');
 const { takeTurn } = require('./legacyStorage');
-const { startOfDay, challengeDay, isPastOfficialAt } = require('../scoring/officialResult');
+const { startOfDay, challengeDay, hasStarted, isPastOfficialAt } = require('../scoring/officialResult');
 
 // The one-time move. A current source has no entry, so it can't move again.
 const UPGRADES = { fitbit: SELECTABLE_SOURCES, 'google-fit': SELECTABLE_SOURCES, none: SELECTABLE_SOURCES };
@@ -121,6 +121,15 @@ async function isLockedTo(googleId, source, now = new Date(), { session = null }
   return (await getActiveLocks(googleId, now, { session })).some((l) => l.lockedSource === source);
 }
 
+// The name of a started v2 challenge that fixes this user's max heart rate, or null. Lowering
+// it earns more Effort, so once set it can't change until the result is official.
+async function maxHeartRateLockedBy(googleId, now = new Date()) {
+  const locks = await getActiveLocks(googleId, now);
+  if (locks.length === 0) return null;
+  const challenges = await Challenge.find({ _id: { $in: locks.map((l) => l.challengeId) } }).select('name startDate').lean();
+  return challenges.find((c) => hasStarted(c, now))?.name || null;
+}
+
 // The source to record for a user joining a v2 challenge.
 function sourceToLock(user) {
   return getHealthSourceName(user);
@@ -147,4 +156,4 @@ async function keptLock(challengeId, userId) {
   return SourceLock.findOne({ challengeId: String(challengeId), userId }).lean();
 }
 
-module.exports = { keepLockAfterLeaving, keptLock, getActiveLocks, checkSwitch, switchSource, moveLocks, isLockedTo, sourceToLock, sourceLabel, UPGRADES };
+module.exports = { keepLockAfterLeaving, keptLock, getActiveLocks, checkSwitch, switchSource, moveLocks, isLockedTo, maxHeartRateLockedBy, sourceToLock, sourceLabel, UPGRADES };

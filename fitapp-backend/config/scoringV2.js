@@ -30,6 +30,10 @@ module.exports = Object.freeze({
   MODERATE_PCT_MAX_HR: 0.64,
   VIGOROUS_PCT_MAX_HR: 0.77,
   HR_SAMPLE_MAX_GAP_SECONDS: 60,
+  // Oura only: its samples can be minutes apart. A gap up to this long counts in full when
+  // the samples on both sides are moderate or vigorous, at the lower of the two after the
+  // first HR_SAMPLE_MAX_GAP_SECONDS. Longer gaps follow the rule above.
+  OURA_HR_BRIDGE_SECONDS: 300,
   DEFAULT_MAX_HR: 185,
   MIN_MAX_HR: 120,
   MAX_MAX_HR: 230,

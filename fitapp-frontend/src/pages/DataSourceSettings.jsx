@@ -7,6 +7,7 @@ import Icon from '../components/ui/Icon'
 import Button from '../components/ui/Button'
 import DeleteSourceDataModal from '../components/DeleteSourceDataModal'
 import OuraConsentModal from '../components/OuraConsentModal'
+import AgeModal from '../components/AgeModal'
 import { forgetDeletedSource } from '../utils/healthCopies'
 import { getDataSourceStatus, updateDataSource, startGoogleHealthConnect, startWhoopConnect, startOuraConnect, disconnectSource, updateMaxHeartRate } from '../utils/apiService'
 import { availableSources, OURA_DAY_NOTE, OURA_MEMBERSHIP_NOTE, OURA_WEIGHT_NOTE, OURA_WORKOUT_NOTE } from '../utils/dataSources'
@@ -63,7 +64,7 @@ const DeleteDataRow = ({ isLoading, connected, onDelete }) => (
 )
 
 // `when`: what this source uses the number for
-const MaxHeartRateField = ({ when, value, defaultValue, onChange, onSave, isLoading }) => {
+const MaxHeartRateField = ({ when, value, defaultValue, lockedBy, onChange, onSave, isLoading }) => {
   const id = useId() // more than one source can show this
   return (
     <div className="border-t border-line px-4 py-4 sm:px-5">
@@ -72,6 +73,9 @@ const MaxHeartRateField = ({ when, value, defaultValue, onChange, onSave, isLoad
       </label>
       <p className="mt-1 text-xs text-ink-muted">
         {when} Leave blank to use {defaultValue} bpm. A rough guide is 220 minus your age.
+        {lockedBy
+          ? ` You can't change it until the result of "${lockedBy}" is official.`
+          : ' Once set, it can\'t change during a Points v2 challenge.'}
       </p>
       <div className="mt-3 flex items-center gap-2">
         <div className="relative w-32">
@@ -84,11 +88,12 @@ const MaxHeartRateField = ({ when, value, defaultValue, onChange, onSave, isLoad
             placeholder={String(defaultValue)}
             value={value}
             onChange={(e) => onChange(e.target.value)}
+            disabled={Boolean(lockedBy)}
             className="input pr-12"
           />
           <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-muted">bpm</span>
         </div>
-        <button onClick={onSave} disabled={isLoading} className="btn btn-secondary ml-auto">
+        <button onClick={onSave} disabled={isLoading || Boolean(lockedBy)} className="btn btn-secondary ml-auto">
           Save
         </button>
       </div>
@@ -174,7 +179,10 @@ const DataSourceSettings = () => {
   const [ouraMembershipLapsed, setOuraMembershipLapsed] = useState(false)
   const [needsReconnect, setNeedsReconnect] = useState(false)
   const [askingOuraConsent, setAskingOuraConsent] = useState(false)
-  const [maxHeartRate, setMaxHeartRate] = useState('')
+  const [askingAgeFor, setAskingAgeFor] = useState(null) // the source being connected
+  const [maxHeartRate, setMaxHeartRate] = useState('') // as typed
+  const [savedMaxHeartRate, setSavedMaxHeartRate] = useState(null)
+  const [maxHeartRateLockedBy, setMaxHeartRateLockedBy] = useState(null)
   const [defaultMaxHeartRate, setDefaultMaxHeartRate] = useState(185)
   const [isLoading, setIsLoading] = useState(false)
   const [isLoadingStatus, setIsLoadingStatus] = useState(true)
@@ -256,6 +264,8 @@ const DataSourceSettings = () => {
       setOuraMembershipLapsed(status.ouraMembershipLapsed || false)
       setNeedsReconnect(status.needsReconnect || false)
       setMaxHeartRate(status.maxHeartRate ? String(status.maxHeartRate) : '')
+      setSavedMaxHeartRate(status.maxHeartRate || null)
+      setMaxHeartRateLockedBy(status.maxHeartRateLockedBy || null)
       if (status.defaultMaxHeartRate) setDefaultMaxHeartRate(status.defaultMaxHeartRate)
     } catch (err) {
       console.error('Failed to load data source status:', err)
@@ -352,6 +362,29 @@ const DataSourceSettings = () => {
     }
   }
 
+  // Every connection starts here. The age comes first, unless a max heart rate is already set.
+  const connect = (source) => {
+    setError('')
+    setSuccess('')
+    if (savedMaxHeartRate) continueConnecting(source)
+    else setAskingAgeFor(source)
+  }
+
+  const continueConnecting = (source) => {
+    setAskingAgeFor(null)
+    if (source === 'oura') setAskingOuraConsent(true)
+    else if (source === 'whoop') handleConnectWhoop()
+    else handleConnectGoogleHealth()
+  }
+
+  // Throws if it can't be saved: AgeModal shows why.
+  const handleAgeMaxHeartRate = async (value) => {
+    const result = await updateMaxHeartRate(value)
+    setMaxHeartRate(String(result.maxHeartRate))
+    setSavedMaxHeartRate(result.maxHeartRate)
+    continueConnecting(askingAgeFor)
+  }
+
   const askToDelete = (source) => (sourcesWithData.includes(source)
     ? () => { setError(''); setSuccess(''); setDeletingSource(source) }
     : undefined)
@@ -383,7 +416,7 @@ const DataSourceSettings = () => {
     setSuccess('')
     try {
       const result = await updateMaxHeartRate(maxHeartRate.trim() === '' ? null : Number(maxHeartRate))
-      setMaxHeartRate(result.maxHeartRate ? String(result.maxHeartRate) : '')
+      await loadDataSourceStatus() // a first value may be fixed straight away
       setSuccess(result.maxHeartRate ? `Max heart rate set to ${result.maxHeartRate}` : `Max heart rate reset to the default (${result.defaultMaxHeartRate})`)
     } catch (err) {
       setError(err.message)
@@ -392,7 +425,7 @@ const DataSourceSettings = () => {
     }
   }
 
-  const maxHeartRateProps = { value: maxHeartRate, defaultValue: defaultMaxHeartRate, onChange: setMaxHeartRate, onSave: handleSaveMaxHeartRate, isLoading }
+  const maxHeartRateProps = { value: maxHeartRate, defaultValue: defaultMaxHeartRate, lockedBy: maxHeartRateLockedBy, onChange: setMaxHeartRate, onSave: handleSaveMaxHeartRate, isLoading }
   const sourceChoices = availableSources({ googleHealthEnabled, whoopEnabled, ouraEnabled }) || 'a new source'
 
   const handleBack = () => {
@@ -499,13 +532,17 @@ const DataSourceSettings = () => {
                 name="WHOOP"
                 icon="watch"
                 connected={whoopConnected}
-                onConnect={handleConnectWhoop}
+                onConnect={() => connect('whoop')}
                 onDisconnect={() => handleDisconnect('whoop')}
                 onDelete={askToDelete('whoop')}
                 connectLabel="Connect WHOOP"
                 blurb="Syncs steps, workouts (with heart-rate zones) and the body weight in your WHOOP profile. Sleep and recovery are not read."
                 activeText="Your steps and workouts sync from WHOOP"
-              />
+              >
+                {whoopConnected && (
+                  <MaxHeartRateField {...maxHeartRateProps} when="WHOOP works out its own heart-rate zones, so this is only used if you switch to another source." />
+                )}
+              </SourceCard>
             )}
 
             {/* Google Health replaces the Fitbit Web API and, later, Google Fit */}
@@ -518,7 +555,7 @@ const DataSourceSettings = () => {
                 name="Google Health"
                 icon="heart-pulse"
                 connected={googleHealthConnected}
-                onConnect={handleConnectGoogleHealth}
+                onConnect={() => connect('google-health')}
                 onDisconnect={() => handleDisconnect('google-health')}
                 onDelete={askToDelete('google-health')}
                 connectLabel="Connect Google Health"
@@ -541,7 +578,7 @@ const DataSourceSettings = () => {
                 name="Oura"
                 icon="activity"
                 connected={ouraConnected}
-                onConnect={() => setAskingOuraConsent(true)}
+                onConnect={() => connect('oura')}
                 onDisconnect={() => handleDisconnect('oura')}
                 onDelete={askToDelete('oura')}
                 connectLabel="Connect Oura"
@@ -557,7 +594,7 @@ const DataSourceSettings = () => {
                       ) : (
                         <div>
                           <p>Your Oura connection stopped working. Reconnect, and allow all four permissions, to keep your steps, workouts and weight syncing.</p>
-                          <button onClick={() => setAskingOuraConsent(true)} disabled={isLoading} className="btn btn-sm btn-primary mt-3">
+                          <button onClick={() => connect('oura')} disabled={isLoading} className="btn btn-sm btn-primary mt-3">
                             Reconnect Oura
                           </button>
                         </div>
@@ -590,6 +627,17 @@ const DataSourceSettings = () => {
           </div>
         )}
       </div>
+
+      {askingAgeFor && (
+        <AgeModal
+          source={askingAgeFor}
+          name={SOURCE_LABELS[askingAgeFor]}
+          defaultMaxHeartRate={defaultMaxHeartRate}
+          onClose={() => setAskingAgeFor(null)}
+          onSave={handleAgeMaxHeartRate}
+          onSkip={() => continueConnecting(askingAgeFor)}
+        />
+      )}
 
       {askingOuraConsent && (
         <OuraConsentModal onClose={() => setAskingOuraConsent(false)} onAgree={handleConnectOura} isLoading={isLoading} />
